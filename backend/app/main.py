@@ -1,8 +1,9 @@
-"""FastAPI app — Day 1: workspaces, contract table, connector status.
+"""FastAPI app — workspaces, contract table, connector status + pulls.
 
 Nothing here hardcodes demo numbers: every figure served is computed from
 rows in the database, which came from a connector or the labelled sample
-loader.
+loader. Connector statuses are honest: "connected_live" only when real
+rows are actually stored; pending states name the human next step.
 """
 
 from __future__ import annotations
@@ -15,9 +16,19 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
+from .connectors.errors import ConnectorDataError, ConnectorNotConfigured
 from .connectors.ga4_bigquery import SOURCE_NAME as GA4_SOURCE
+from .connectors.ga4_bigquery import GoogleBigQueryRunner
+from .connectors.registry import list_connector_statuses
 from .contract import data_quality_report
-from .db import connect, fetch_rows, list_workspaces, seed_trial_workspace
+from .db import (
+    connect,
+    fetch_rows,
+    latest_pull,
+    list_workspaces,
+    seed_trial_workspace,
+)
+from .ga4_workspace import load_ga4_workspace
 
 _conn = None
 
@@ -38,7 +49,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Always-On Incrementality Agent API",
-    version="0.1.0",
+    version="0.2.0",
     description=(
         "Human-in-the-loop experiment agent layer over Bayesian MMM + "
         "incrementality testing. Sample data is labelled SAMPLE everywhere; "
@@ -50,14 +61,14 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "incrementality-agent", "day": 1}
+    return {"status": "ok", "service": "incrementality-agent", "day": 2}
 
 
 @app.get("/api/workspaces")
@@ -91,55 +102,94 @@ def contract_table(
 
 @app.get("/api/workspaces/{workspace_id}/summary")
 def workspace_summary(workspace_id: int) -> dict:
-    """Per-channel totals computed from stored rows (nothing hardcoded)."""
+    """Per-channel totals computed from stored rows (nothing hardcoded).
+
+    Totals are null — never a fake zero — when the source carries no such
+    measure (GA4 feed has no spend; Meta/Google feeds have no sales).
+    """
     workspace = _workspace_or_404(workspace_id)
     rows = fetch_rows(get_conn(), workspace_id, limit=100000)
     by_channel: dict[str, dict] = defaultdict(
-        lambda: {"channel": "", "spend_usd": 0.0, "sales": 0.0, "weeks": set(), "states": set()}
+        lambda: {
+            "channel": "",
+            "spend_usd": 0.0,
+            "spend_rows": 0,
+            "sales": 0.0,
+            "sales_rows": 0,
+            "weeks": set(),
+            "states": set(),
+        }
     )
     for r in rows:
         c = by_channel[r.channel]
         c["channel"] = r.channel
-        c["spend_usd"] += r.spend_usd or 0.0
-        c["sales"] += r.sales
+        if r.spend_usd is not None:
+            c["spend_usd"] += r.spend_usd
+            c["spend_rows"] += 1
+        if r.sales is not None:
+            c["sales"] += r.sales
+            c["sales_rows"] += 1
         c["weeks"].add(r.week_start)
         c["states"].add(r.state)
     channels = [
         {
             "channel": c["channel"],
-            "total_spend_usd": round(c["spend_usd"], 2),
-            "total_sales": round(c["sales"], 2),
+            "total_spend_usd": round(c["spend_usd"], 2) if c["spend_rows"] else None,
+            "total_sales": round(c["sales"], 2) if c["sales_rows"] else None,
             "week_count": len(c["weeks"]),
             "state_count": len(c["states"]),
         }
-        for c in sorted(by_channel.values(), key=lambda x: -x["spend_usd"])
+        for c in sorted(
+            by_channel.values(),
+            key=lambda x: -(x["spend_usd"] if x["spend_rows"] else x["sales"]),
+        )
     ]
     return {
         "workspace": workspace,
         "channels": channels,
         "quality": data_quality_report(rows),
+        "latest_pull": latest_pull(get_conn(), workspace_id),
     }
+
+
+@app.get("/api/connectors")
+def connectors() -> dict:
+    """Connect-your-accounts list with honest per-connector status."""
+    return {"connectors": list_connector_statuses(settings, get_conn())}
 
 
 @app.get("/api/connectors/ga4/status")
 def ga4_status() -> dict:
-    """Honest connector status: configured only when a GCP project is set."""
-    configured = settings.gcp_project is not None
+    """Honest GA4 status: connected_live only when real rows are stored."""
+    entry = next(
+        c for c in list_connector_statuses(settings, get_conn()) if c["id"] == "ga4_bigquery"
+    )
     return {
         "connector": GA4_SOURCE,
         "dataset": settings.ga4_dataset,
-        "configured": configured,
-        "live_pull_available": configured,
-        "detail": (
-            "GCP project configured; live BigQuery pull available."
-            if configured
-            else "Pending a free-tier Google Cloud project + BigQuery API "
-            "enablement + authentication. Connector code is implemented and "
-            "tested against recorded-schema responses; no live data has been "
-            "pulled yet."
-        ),
-        "known_limits": (
-            "Real Google Merchandise Store event data, obfuscated, "
-            "~Nov 2020–Jan 2021, revenue by source/medium x state, no ad spend."
-        ),
+        "status": entry["status"],
+        "configured": entry["configured"],
+        "live_pull_available": entry["configured"],
+        "detail": entry["detail"],
+        "next_step": entry["next_step"],
+        "known_limits": entry["known_limits"],
+        "workspace": entry["workspace"],
     }
+
+
+@app.post("/api/connectors/ga4/pull")
+def ga4_pull() -> dict:
+    """Run the live GA4 BigQuery pull into its connected workspace.
+
+    503 with setup instructions when no GCP project is configured — never
+    a fake success. Credentials come from the environment only.
+    """
+    try:
+        runner = GoogleBigQueryRunner(settings.gcp_project)
+    except ConnectorNotConfigured as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    try:
+        result = load_ga4_workspace(get_conn(), runner, settings.ga4_dataset)
+    except (ConnectorDataError, ValueError) as e:
+        raise HTTPException(status_code=502, detail=f"GA4 pull failed: {e}") from e
+    return result

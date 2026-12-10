@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <header className="topbar">
           <div className="brand">Always-On Incrementality Agent</div>
           <nav className="nav">
-            <span className="nav-active">Trial Workspace</span>
+            <span className="nav-active">Workspaces</span>
             <span className="nav-soon" title="Coming in later build steps">
               Channel Truth
             </span>

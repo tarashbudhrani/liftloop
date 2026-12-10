@@ -94,3 +94,36 @@ def test_ga4_status_honest_about_credentials(client):
         assert body["configured"] is False
         assert body["live_pull_available"] is False
         assert "no live data" in body["detail"].lower()
+
+
+def test_connectors_list_honest_statuses(client):
+    r = client.get("/api/connectors")
+    assert r.status_code == 200
+    by_id = {c["id"]: c for c in r.json()["connectors"]}
+    assert set(by_id) == {"sample_trial", "ga4_bigquery", "meta_ads", "google_ads"}
+    assert by_id["sample_trial"]["status"] == "trial"
+    if not os.environ.get("META_ACCESS_TOKEN"):
+        assert by_id["meta_ads"]["status"] == "pending_app_review"
+        assert by_id["meta_ads"]["configured"] is False
+    if not os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN"):
+        assert by_id["google_ads"]["status"] == "pending_developer_token"
+        assert by_id["google_ads"]["configured"] is False
+    for c in by_id.values():
+        assert c["next_step"]  # every connector names the human next step
+        assert c["detail"]
+
+
+def test_ga4_pull_not_configured_is_503_not_fake_success(client):
+    if os.environ.get("GOOGLE_CLOUD_PROJECT"):
+        pytest.skip("GCP project configured in this environment")
+    r = client.post("/api/connectors/ga4/pull")
+    assert r.status_code == 503
+    assert "not configured" in r.json()["detail"].lower()
+
+
+def test_summary_null_totals_never_fake_zero(client):
+    # Sample workspace has both measures; totals are numbers, latest_pull null.
+    wid = client.get("/api/workspaces").json()["workspaces"][0]["id"]
+    body = client.get(f"/api/workspaces/{wid}/summary").json()
+    assert body["latest_pull"] is None
+    assert body["quality"]["rows_with_sales"] == body["quality"]["row_count"]

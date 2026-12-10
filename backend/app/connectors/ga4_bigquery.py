@@ -23,16 +23,21 @@ from datetime import date, datetime
 from typing import Iterable, Mapping, Optional, Protocol
 
 from ..contract import STATE_NAME_TO_CODE, ContractRow, monday_of
+from .errors import ConnectorDataError, ConnectorNotConfigured
+
+__all__ = [
+    "SOURCE_NAME",
+    "ConnectorDataError",
+    "ConnectorNotConfigured",
+    "GoogleBigQueryRunner",
+    "build_query",
+    "fetch_contract_rows",
+    "map_channel",
+    "map_state",
+    "transform_daily_rows",
+]
 
 SOURCE_NAME = "ga4_bigquery_merchandise_store"
-
-
-class ConnectorNotConfigured(RuntimeError):
-    """Raised when credentials/project needed for a live pull are absent."""
-
-
-class ConnectorDataError(RuntimeError):
-    """Raised when source data cannot be converted safely."""
 
 
 class BigQueryRunner(Protocol):

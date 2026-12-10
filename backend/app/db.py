@@ -1,8 +1,10 @@
-"""SQLite storage for workspaces and contract rows (Day 1).
+"""SQLite storage for workspaces and contract rows.
 
 Workspaces keep sample and real data strictly separate: the trial workspace
-holds SAMPLE data only; a connected workspace will hold a client's real data.
-Rows carry is_sample so labelling survives every layer.
+holds SAMPLE data only; a connected workspace holds real pulled data (Day 2:
+the GA4 BigQuery feed). Rows carry is_sample so labelling survives every
+layer, and every connector pull is recorded with its stats + quality report
+so the dashboard can show exactly what was pulled and what was skipped.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS contract_rows (
     channel TEXT NOT NULL,
     state TEXT NOT NULL,
     spend_usd REAL,
-    sales REAL NOT NULL,
+    sales REAL,
     outcome_metric TEXT NOT NULL,
     source TEXT NOT NULL,
     is_sample INTEGER NOT NULL DEFAULT 0,
@@ -41,7 +43,50 @@ CREATE TABLE IF NOT EXISTS sample_ground_truth (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS connector_pulls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    connector TEXT NOT NULL,
+    pulled_at TEXT NOT NULL,
+    stats_json TEXT NOT NULL,
+    quality_json TEXT NOT NULL
+);
 """
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Day 2: sales becomes nullable (spend-only connectors).
+
+    Day 1 databases created contract_rows.sales as NOT NULL; rebuild the
+    table in place if so. Data is preserved.
+    """
+    cols = conn.execute("PRAGMA table_info(contract_rows)").fetchall()
+    sales_col = next((c for c in cols if c["name"] == "sales"), None)
+    if sales_col is not None and sales_col["notnull"]:
+        conn.executescript(
+            """
+            CREATE TABLE contract_rows_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+                week_start TEXT NOT NULL,
+                channel TEXT NOT NULL,
+                state TEXT NOT NULL,
+                spend_usd REAL,
+                sales REAL,
+                outcome_metric TEXT NOT NULL,
+                source TEXT NOT NULL,
+                is_sample INTEGER NOT NULL DEFAULT 0,
+                UNIQUE (workspace_id, week_start, channel, state, source)
+            );
+            INSERT INTO contract_rows_new
+                SELECT id, workspace_id, week_start, channel, state, spend_usd,
+                       sales, outcome_metric, source, is_sample
+                FROM contract_rows;
+            DROP TABLE contract_rows;
+            ALTER TABLE contract_rows_new RENAME TO contract_rows;
+            """
+        )
+        conn.commit()
 
 
 def connect(db_path: str) -> sqlite3.Connection:
@@ -50,6 +95,7 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 
@@ -153,3 +199,79 @@ def fetch_rows(
         )
         for r in conn.execute(sql, params)
     ]
+
+
+def get_or_create_connected_workspace(
+    conn: sqlite3.Connection, name: str, source_label: str
+) -> int:
+    """Connected (real-data) workspace by name; is_sample always 0."""
+    existing = conn.execute(
+        "SELECT id FROM workspaces WHERE kind = 'connected' AND name = ?", (name,)
+    ).fetchone()
+    if existing:
+        return int(existing["id"])
+    cur = conn.execute(
+        "INSERT INTO workspaces (name, kind, source_label, is_sample) "
+        "VALUES (?, 'connected', ?, 0)",
+        (name, source_label),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def replace_workspace_rows(
+    conn: sqlite3.Connection, workspace_id: int, rows: Iterable[ContractRow]
+) -> int:
+    """Replace a workspace's rows wholesale (a fresh pull supersedes the old).
+
+    Refuses to mix sample and real rows in one workspace — separation is a
+    hard invariant, not a convention.
+    """
+    rows = list(rows)
+    ws = conn.execute(
+        "SELECT is_sample FROM workspaces WHERE id = ?", (workspace_id,)
+    ).fetchone()
+    if ws is None:
+        raise ValueError(f"Workspace {workspace_id} does not exist")
+    if any(r.is_sample != bool(ws["is_sample"]) for r in rows):
+        raise ValueError(
+            "Refusing to load rows whose is_sample does not match the "
+            "workspace — sample and real data stay strictly separate."
+        )
+    conn.execute("DELETE FROM contract_rows WHERE workspace_id = ?", (workspace_id,))
+    conn.commit()
+    return insert_rows(conn, workspace_id, rows)
+
+
+def record_pull(
+    conn: sqlite3.Connection,
+    workspace_id: int,
+    connector: str,
+    pulled_at_iso: str,
+    stats: dict,
+    quality: dict,
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO connector_pulls "
+        "(workspace_id, connector, pulled_at, stats_json, quality_json) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (workspace_id, connector, pulled_at_iso, json.dumps(stats), json.dumps(quality)),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def latest_pull(conn: sqlite3.Connection, workspace_id: int) -> Optional[dict]:
+    row = conn.execute(
+        "SELECT * FROM connector_pulls WHERE workspace_id = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (workspace_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "connector": row["connector"],
+        "pulled_at": row["pulled_at"],
+        "stats": json.loads(row["stats_json"]),
+        "quality": json.loads(row["quality_json"]),
+    }

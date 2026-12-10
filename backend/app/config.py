@@ -13,14 +13,32 @@ class Settings:
         os.path.join(os.path.dirname(__file__), "..", "data", "agent.db"),
     )
     # A Google Cloud project is required to run BigQuery queries (even against
-    # public datasets). Until Tarash creates a free-tier project, the GA4
-    # connector reports "not configured" instead of pretending to pull live data.
+    # public datasets). Credentials come from the environment
+    # (GOOGLE_APPLICATION_CREDENTIALS pointing at a service-account key file
+    # stored outside the repo — never committed). Without a project set, the
+    # GA4 connector reports "not configured" instead of pretending to pull.
     gcp_project: str | None = (
         os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCP_PROJECT") or None
     )
     ga4_dataset: str = os.environ.get(
         "GA4_BIGQUERY_DATASET",
         "bigquery-public-data.ga4_obfuscated_sample_ecommerce",
+    )
+    # Meta Marketing API (Day 2 skeleton): needs a developer app, ads_read
+    # App Review, business verification, and a client/test ad account.
+    # Until both are set the connector reports pending, never fake data.
+    meta_access_token: str | None = os.environ.get("META_ACCESS_TOKEN") or None
+    meta_ad_account_id: str | None = os.environ.get("META_AD_ACCOUNT_ID") or None
+    # Google Ads API (Day 2 skeleton): needs a developer token (access-level
+    # approval), OAuth client + refresh token, and a customer account.
+    google_ads_developer_token: str | None = (
+        os.environ.get("GOOGLE_ADS_DEVELOPER_TOKEN") or None
+    )
+    google_ads_customer_id: str | None = (
+        os.environ.get("GOOGLE_ADS_CUSTOMER_ID") or None
+    )
+    google_ads_login_customer_id: str | None = (
+        os.environ.get("GOOGLE_ADS_LOGIN_CUSTOMER_ID") or None
     )
 
 

@@ -7,7 +7,10 @@ must convert its data into rows of this shape before anything else touches it:
     week_start  (date, Monday)  x  channel  x  state
         -> spend_usd   (float >= 0, or None when the source has no spend,
                         e.g. the GA4 revenue feed — never silently zero)
-        -> sales       (float >= 0; signups, orders, or revenue, named by
+        -> sales       (float >= 0, or None when the source is spend-only,
+                        e.g. Meta/Google ad accounts — we take their spend
+                        bill and deliberately ignore their claimed sales;
+                        signups, orders, or revenue, named by
                         `outcome_metric` so units are never ambiguous)
         -> source      (where the row came from)
         -> is_sample   (True for trial/sample data — labelled everywhere)
@@ -77,8 +80,8 @@ class ContractRow(BaseModel):
     channel: str
     state: str
     spend_usd: Optional[float] = None  # None = source has no spend. Not zero.
-    sales: float
-    outcome_metric: str = "signups"  # "signups" | "orders" | "revenue_usd"
+    sales: Optional[float] = None  # None = spend-only source. Not zero.
+    outcome_metric: str = "signups"  # "signups" | "orders" | "revenue_usd" | "spend_only"
     source: str
     is_sample: bool = False
 
@@ -143,9 +146,17 @@ def validate_rows(rows: Iterable[ContractRow]) -> ValidationReport:
             report.errors.append(
                 ValidationIssue("error", "negative_spend", f"{where}: spend_usd={r.spend_usd} < 0")
             )
-        if r.sales is None or r.sales < 0:
+        if r.sales is not None and r.sales < 0:
             report.errors.append(
                 ValidationIssue("error", "negative_sales", f"{where}: sales={r.sales} < 0")
+            )
+        if r.spend_usd is None and r.sales is None:
+            report.errors.append(
+                ValidationIssue(
+                    "error",
+                    "no_measures",
+                    f"{where}: both spend_usd and sales are null — row carries no data",
+                )
             )
         if r.week_start.weekday() != 0:
             report.errors.append(
@@ -224,6 +235,7 @@ def data_quality_report(rows: Iterable[ContractRow]) -> dict:
     channels = sorted({r.channel for r in rows})
     states = sorted({r.state for r in rows})
     spend_rows = sum(1 for r in rows if r.spend_usd is not None)
+    sales_rows = sum(1 for r in rows if r.sales is not None)
     return {
         "row_count": len(rows),
         "week_range": [weeks[0].isoformat(), weeks[-1].isoformat()],
@@ -233,6 +245,8 @@ def data_quality_report(rows: Iterable[ContractRow]) -> dict:
         "state_count": len(states),
         "rows_with_spend": spend_rows,
         "rows_without_spend": len(rows) - spend_rows,
+        "rows_with_sales": sales_rows,
+        "rows_without_sales": len(rows) - sales_rows,
         "is_sample": all(r.is_sample for r in rows),
         "sources": sorted({r.source for r in rows}),
         "outcome_metrics": sorted({r.outcome_metric for r in rows}),

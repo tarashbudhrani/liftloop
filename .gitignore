@@ -9,3 +9,8 @@ node_modules/
 .env.local
 .DS_Store
 *.tsbuildinfo
+
+# credentials — never commit
+*service-account*.json
+credentials*.json
+*.pem

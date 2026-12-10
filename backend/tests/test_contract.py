@@ -86,9 +86,17 @@ def test_mixed_sample_and_real_flagged():
     assert "mixed_sample_and_real" in codes(report, "warnings")
 
 
-def test_null_sales_rejected_by_schema():
-    with pytest.raises(ValidationError):
-        row(sales=None)
+def test_null_sales_allowed_for_spend_only_sources():
+    # Day 2: Meta/Google connectors are spend-only (we ignore platforms'
+    # claimed sales), so sales=None is legitimate — never a fake zero.
+    r = row(sales=None, outcome_metric="spend_only")
+    assert r.sales is None
+    assert validate_rows([r]).is_valid
+
+
+def test_row_with_no_measures_is_error():
+    report = validate_rows([row(spend_usd=None, sales=None)])
+    assert "no_measures" in codes(report)
 
 
 def test_empty_channel_rejected_by_schema():
