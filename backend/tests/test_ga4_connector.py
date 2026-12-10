@@ -102,10 +102,23 @@ def test_empty_result_is_clear_error():
         transform_daily_rows([])
 
 
-def test_null_revenue_is_clear_error():
+def test_all_null_revenue_is_clear_error():
     bad = [dict(RECORDED_DAILY[0], revenue_usd=None)]
     with pytest.raises(ConnectorDataError, match="null"):
         transform_daily_rows(bad)
+
+
+def test_mixed_null_revenue_rows_skipped_and_counted():
+    # Real GA4 public data contains purchase rows with null revenue.
+    # They must be skipped and counted, never faked as zero.
+    stats: dict = {}
+    rows = transform_daily_rows(
+        RECORDED_DAILY + [dict(RECORDED_DAILY[0], revenue_usd=None)],
+        stats=stats,
+    )
+    assert stats["skipped_null_revenue_rows"] == 1
+    assert stats["daily_rows_received"] == len(RECORDED_DAILY) + 1
+    assert rows  # usable rows still produced
 
 
 def test_negative_revenue_is_clear_error():

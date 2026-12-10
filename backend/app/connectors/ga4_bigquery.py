@@ -115,14 +115,23 @@ def _parse_event_date(raw: object) -> date:
     raise ConnectorDataError(f"Unparseable event_date: {raw!r}")
 
 
-def transform_daily_rows(daily_rows: Iterable[Mapping[str, object]]) -> list[ContractRow]:
+def transform_daily_rows(
+    daily_rows: Iterable[Mapping[str, object]],
+    stats: Optional[dict] = None,
+) -> list[ContractRow]:
     """Convert daily GA4 aggregates into weekly contract rows.
 
     Raises ConnectorDataError on rows that cannot be converted safely
-    (bad dates, negative/null revenue) rather than dropping them silently.
+    (bad dates, negative/non-numeric revenue) rather than dropping them
+    silently. Null-revenue daily rows occur in the real GA4 public data
+    (purchase events with no recorded value): those rows are skipped and
+    counted in ``stats["skipped_null_revenue_rows"]`` when a stats dict is
+    supplied, never converted to a fake zero. If every row is null, that
+    is an error.
     """
     weekly: dict[tuple[date, str, str], float] = defaultdict(float)
     count = 0
+    skipped_null = 0
     for i, raw in enumerate(daily_rows):
         count += 1
         try:
@@ -131,7 +140,8 @@ def transform_daily_rows(daily_rows: Iterable[Mapping[str, object]]) -> list[Con
             raise ConnectorDataError(f"daily row {i}: {e}") from e
         revenue = raw.get("revenue_usd")
         if revenue is None:
-            raise ConnectorDataError(f"daily row {i}: revenue_usd is null")
+            skipped_null += 1
+            continue
         try:
             revenue_f = float(revenue)  # type: ignore[arg-type]
         except (TypeError, ValueError) as e:
@@ -149,8 +159,15 @@ def transform_daily_rows(daily_rows: Iterable[Mapping[str, object]]) -> list[Con
         )
         weekly[(monday_of(day), channel, state)] += revenue_f
 
+    if stats is not None:
+        stats["daily_rows_received"] = count
+        stats["skipped_null_revenue_rows"] = skipped_null
     if count == 0:
         raise ConnectorDataError("GA4 query returned zero daily rows — empty result.")
+    if skipped_null == count:
+        raise ConnectorDataError(
+            "GA4 query returned only null-revenue daily rows — no usable data."
+        )
 
     return [
         ContractRow(
@@ -190,8 +207,10 @@ class GoogleBigQueryRunner:
 
 
 def fetch_contract_rows(
-    runner: BigQueryRunner, dataset: str
+    runner: BigQueryRunner,
+    dataset: str,
+    stats: Optional[dict] = None,
 ) -> list[ContractRow]:
     """Run the GA4 query through `runner` and convert to contract rows."""
     daily = runner.query(build_query(dataset))
-    return transform_daily_rows(daily)
+    return transform_daily_rows(daily, stats=stats)
