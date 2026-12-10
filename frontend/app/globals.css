@@ -1,0 +1,89 @@
+:root {
+  --bg: #0b1020;
+  --surface: #131a2e;
+  --surface-2: #1a2340;
+  --text: #e8ecf6;
+  --muted: #9aa6c2;
+  --border: #263157;
+  --accent: #5b8cff;
+  --warn-bg: #3a2b10;
+  --warn-text: #ffd88a;
+  --warn-border: #8a6a25;
+  --ok: #4ade80;
+  --err: #f87171;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  padding: 0.9rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+
+.brand { font-weight: 700; letter-spacing: 0.01em; }
+.nav { display: flex; gap: 1.1rem; font-size: 0.92rem; }
+.nav-active { color: var(--accent); font-weight: 600; }
+.nav-soon { color: var(--muted); }
+
+.page { max-width: 1080px; margin: 0 auto; padding: 1.5rem; }
+
+.sample-banner {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.95rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.1rem 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.card h2 { margin: 0 0 0.75rem; font-size: 1.05rem; }
+.muted { color: var(--muted); }
+.small { font-size: 0.88rem; }
+
+table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+th, td { text-align: right; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--border); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; }
+
+.kpis { display: flex; gap: 1rem; flex-wrap: wrap; }
+.kpi {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  min-width: 170px;
+}
+.kpi .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.kpi .value { font-size: 1.35rem; font-weight: 700; margin-top: 0.25rem; }
+
+.error-box {
+  background: #3a1414;
+  border: 1px solid #7f2d2d;
+  color: #fecaca;
+  border-radius: 10px;
+  padding: 1rem;
+}
+.ok { color: var(--ok); }
+.err { color: var(--err); }
+code { background: var(--surface-2); padding: 0.1rem 0.35rem; border-radius: 5px; }
