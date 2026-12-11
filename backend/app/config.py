@@ -81,6 +81,9 @@ class Settings:
     # only, never logged or committed. Raw competition data is
     # non-commercial / no-redistribution: it is downloaded to the cache
     # dir at load time and only derived week-level aggregates are stored.
+    # Preferred: new-style Kaggle API token (KGAT_...), sent as a Bearer
+    # header. Legacy username+key (kaggle.json) basic auth still works.
+    kaggle_api_token: str | None = os.environ.get("KAGGLE_API_TOKEN") or None
     kaggle_username: str | None = os.environ.get("KAGGLE_USERNAME") or None
     kaggle_key: str | None = os.environ.get("KAGGLE_KEY") or None
     kaggle_data_dir: str | None = os.environ.get("KAGGLE_DATA_DIR") or None

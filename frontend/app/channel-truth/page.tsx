@@ -270,8 +270,9 @@ export default async function ChannelTruthPage({
           <p className="tiny muted" style={{ margin: "2px 4px" }}>
             Fitted {formatDate(run.fitted_at)} · {Math.round(run.runtime_seconds)}s ·{" "}
             {result.engine} {result.engine_version}
-            {run.origin === "precomputed_demo_seed" &&
-              " · pre-computed demo run, fitted offline on this data"}
+            {(run.origin === "precomputed_demo_seed" ||
+              run.origin === "precomputed_seed") &&
+              " · pre-computed run, fitted offline on this data"}
             {result.diagnostics.divergences > 0 &&
               ` · ${result.diagnostics.divergences} divergences`}
           </p>

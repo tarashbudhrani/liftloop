@@ -7,8 +7,10 @@ separate company workspaces. Licence reality, stated plainly:
   redistributed. Raw files are therefore never committed to this repo,
   never bundled in the public demo, and never served by the API. The
   connector downloads them at load time with the operator's own Kaggle
-  credentials (env ``KAGGLE_USERNAME`` / ``KAGGLE_KEY``, server-side
-  only, never logged), aggregates to week-level contract rows, and only
+  credentials (env ``KAGGLE_API_TOKEN`` — new-style KGAT token, Bearer
+  auth, preferred — or legacy ``KAGGLE_USERNAME`` / ``KAGGLE_KEY``
+  basic auth; server-side only, never logged), aggregates to
+  week-level contract rows, and only
   those derived aggregates are stored.
 - The operator must accept each competition's rules on kaggle.com
   before the API will serve the files; Kaggle answers 403 until then,
@@ -208,12 +210,26 @@ def get_spec(slug: str) -> RetailSpec:
 # ------------------------------------------------------------------ status
 
 def missing_credentials(settings) -> list[str]:
-    missing = []
-    if not getattr(settings, "kaggle_username", None):
-        missing.append("KAGGLE_USERNAME")
-    if not getattr(settings, "kaggle_key", None):
-        missing.append("KAGGLE_KEY")
-    return missing
+    """[] when either auth mode is configured.
+
+    Preferred: KAGGLE_API_TOKEN (new-style KGAT token, Bearer auth).
+    Legacy: KAGGLE_USERNAME + KAGGLE_KEY (kaggle.json, basic auth).
+    """
+    if getattr(settings, "kaggle_api_token", None):
+        return []
+    if getattr(settings, "kaggle_username", None) and getattr(
+        settings, "kaggle_key", None
+    ):
+        return []
+    return ["KAGGLE_API_TOKEN"]
+
+
+def _auth_header(settings) -> str:
+    """Authorization header value; token preferred, never logged."""
+    token = getattr(settings, "kaggle_api_token", None)
+    if token:
+        return f"Bearer {token}"
+    return _basic_auth_header(settings.kaggle_username, settings.kaggle_key)
 
 
 def cache_dir(settings, slug: str) -> Path:
@@ -251,7 +267,7 @@ def connector_status(settings, slug: str, stored_rows: int = 0) -> dict:
         next_step = (
             "Create a Kaggle API token, accept the "
             f"'{spec.competition}' competition rules, set "
-            "KAGGLE_USERNAME + KAGGLE_KEY, then run the load "
+            "KAGGLE_API_TOKEN, then run the load "
             f"(python -m app.load_retail --company {slug})."
         )
     elif len(present) == len(spec.required_files):
@@ -327,17 +343,13 @@ def download_competition(settings, slug: str,
     missing = missing_credentials(settings)
     if missing:
         raise ConnectorNotConfigured(
-            "Kaggle credentials not configured. Set "
-            + " and ".join(missing)
-            + " (kaggle.com -> Settings -> API -> Create New Token), "
+            "Kaggle credentials not configured. Set KAGGLE_API_TOKEN "
+            "(kaggle.com -> Settings -> API -> Create New Token; legacy "
+            "KAGGLE_USERNAME + KAGGLE_KEY also works), "
             f"accept the '{spec.competition}' rules, then retry."
         )
     url = f"{KAGGLE_API_BASE}/competitions/data/download-all/{spec.competition}"
-    headers = {
-        "Authorization": _basic_auth_header(
-            settings.kaggle_username, settings.kaggle_key
-        )
-    }
+    headers = {"Authorization": _auth_header(settings)}
     status, body = (transport or _transport)(url, headers)
     if status == 403:
         raise RulesNotAccepted(
@@ -349,8 +361,10 @@ def download_competition(settings, slug: str,
         )
     if status == 401:
         raise ConnectorDataError(
-            "Kaggle returned 401: KAGGLE_USERNAME/KAGGLE_KEY were "
-            "rejected. Regenerate the API token and update the env vars."
+            "Kaggle returned 401: the configured Kaggle credentials "
+            "(KAGGLE_API_TOKEN, or legacy KAGGLE_USERNAME/KAGGLE_KEY) "
+            "were rejected. Regenerate the API token and update the "
+            "env vars."
         )
     if status != 200:
         raise ConnectorDataError(

@@ -366,8 +366,10 @@ def record_model_run(
 ) -> int:
     """Store a completed MMM fit. Fitting is a CLI/job action; the API
     only ever serves stored runs, so a request never triggers MCMC.
-    ``origin`` is 'fit_job' for a real fit run here, or
-    'precomputed_demo_seed' for a demo run fitted offline and seeded."""
+    ``origin`` is 'fit_job' for a real fit run here,
+    'precomputed_demo_seed' for a demo run fitted offline and seeded,
+    or 'precomputed_seed' for a real-data run fitted offline (Favorita)
+    and seeded for the ephemeral public host."""
     cur = conn.execute(
         "INSERT INTO model_runs "
         "(workspace_id, engine, fitted_at, runtime_seconds, config_json, "

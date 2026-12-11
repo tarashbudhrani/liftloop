@@ -59,6 +59,10 @@ services:
       # Kaggle retail load (Phase 2). SECRET key: dashboard only.
       # See DEPLOY.md section H. Raw data caches in /tmp, aggregates
       # store in SQLite (ephemeral on free tier — reload after redeploy).
+      # Preferred: new-style KGAT token (Bearer auth). Legacy
+      # KAGGLE_USERNAME + KAGGLE_KEY basic auth also works.
+      - key: KAGGLE_API_TOKEN
+        sync: false
       - key: KAGGLE_USERNAME
         sync: false
       - key: KAGGLE_KEY

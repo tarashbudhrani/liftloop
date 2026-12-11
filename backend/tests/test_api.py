@@ -36,9 +36,17 @@ def test_trial_workspace_listed_and_labelled_sample(client):
     r = client.get("/api/workspaces")
     assert r.status_code == 200
     workspaces = r.json()["workspaces"]
-    # Fresh deploy auto-seeds SAMPLE + SIMULATED (app/seed.py); the GA4
-    # REAL workspace appears only after a real pull, never faked.
-    assert [w["kind"] for w in workspaces] == ["trial_sample", "simulated"]
+    # Fresh deploy auto-seeds SAMPLE + SIMULATED + real retail
+    # aggregates (app/seed.py); the GA4 REAL workspace appears only
+    # after a real pull, never faked. (Auth unconfigured here, so
+    # company workspaces are visible in local-demo mode; with Supabase
+    # configured they are members-only — see test_kaggle_retail.)
+    assert [w["kind"] for w in workspaces] == [
+        "trial_sample", "simulated",
+        "connected", "connected", "connected"]
+    assert [w["company_slug"] for w in workspaces[2:]] == [
+        "favorita", "walmart", "rossmann"]
+    assert all(w["is_sample"] is False for w in workspaces[2:])
     w = workspaces[0]
     assert w["kind"] == "trial_sample"
     assert w["is_sample"] is True
@@ -106,12 +114,9 @@ def test_connectors_list_honest_statuses(client):
         "sample_trial", "ga4_bigquery", "meta_ads", "google_ads",
         "kaggle_favorita", "kaggle_walmart", "kaggle_rossmann",
     }
-    # Phase 2 retail: pending Kaggle credentials, never fake-loaded.
+    # All three retail companies' real aggregates are seeded.
     for slug in ("favorita", "walmart", "rossmann"):
-        entry = by_id[f"kaggle_{slug}"]
-        if not os.environ.get("KAGGLE_USERNAME"):
-            assert entry["status"] == "pending_credentials"
-            assert entry["configured"] is False
+        assert by_id[f"kaggle_{slug}"]["status"] == "connected_live"
     assert by_id["sample_trial"]["status"] == "trial"
     if not os.environ.get("META_ACCESS_TOKEN"):
         assert by_id["meta_ads"]["status"] == "pending_app_review"

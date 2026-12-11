@@ -1,7 +1,7 @@
 """CLI: load a Kaggle retail dataset into its company workspace.
 
 Usage (from backend/):
-    KAGGLE_USERNAME=<user> KAGGLE_KEY=<api-key> \\
+    KAGGLE_API_TOKEN=<KGAT-token> \\
         .venv/bin/python -m app.load_retail --company favorita
     .venv/bin/python -m app.load_retail --company walmart \\
         --data-dir /path/to/extracted/m5-files

@@ -102,7 +102,8 @@ def _settings(**kw):
         google_oauth_client_id=None, google_oauth_client_secret=None,
         google_oauth_redirect_uri=None, supabase_url=None,
         supabase_service_role_key=None, supabase_jwt_secret=None,
-        kaggle_username=None, kaggle_key=None, kaggle_data_dir=None,
+        kaggle_api_token=None, kaggle_username=None, kaggle_key=None,
+        kaggle_data_dir=None,
     )
     base.update(kw)
     return Settings(**base)
@@ -194,7 +195,7 @@ def _zip_bytes(files: dict[str, str]) -> bytes:
 
 
 def test_download_pending_credentials():
-    with pytest.raises(ConnectorNotConfigured, match="KAGGLE_USERNAME"):
+    with pytest.raises(ConnectorNotConfigured, match="KAGGLE_API_TOKEN"):
         kaggle_retail.download_competition(_settings(), "favorita")
     status = kaggle_retail.connector_status(_settings(), "favorita")
     assert status["status"] == "pending_credentials"
@@ -233,8 +234,55 @@ def test_download_extracts_required_files(tmp_path, rossmann_dir):
     assert "secret-key" not in seen["auth"]  # base64, never raw
     assert (directory / "train.csv").is_file()
     assert not (tmp_path / "evil.csv").exists()
+    assert seen["auth"].startswith("Basic ")  # legacy username+key mode
     status = kaggle_retail.connector_status(settings, "rossmann")
     assert status["status"] == "ready"
+
+
+def test_download_bearer_token_auth(tmp_path, rossmann_dir):
+    """New-style KGAT token: Bearer header, no username needed."""
+    body = _zip_bytes({
+        "train.csv": (rossmann_dir / "train.csv").read_text(),
+        "store.csv": (rossmann_dir / "store.csv").read_text(),
+    })
+    seen = {}
+
+    def transport(url, headers):
+        seen["auth"] = headers["Authorization"]
+        return 200, body
+
+    settings = _settings(kaggle_api_token="KGAT_test-token",
+                         kaggle_data_dir=str(tmp_path / "cache"))
+    assert kaggle_retail.missing_credentials(settings) == []
+    directory = kaggle_retail.download_competition(
+        settings, "rossmann", transport=transport)
+    assert seen["auth"] == "Bearer KGAT_test-token"
+    assert (directory / "train.csv").is_file()
+    status = kaggle_retail.connector_status(settings, "rossmann")
+    assert status["status"] == "ready"
+    assert status["configured"] is True
+
+
+def test_download_bearer_preferred_and_403_rules(tmp_path):
+    """Token wins over legacy creds; 403 still maps to rules_not_accepted."""
+    seen = {}
+
+    def transport(url, headers):
+        seen["auth"] = headers["Authorization"]
+        return 403, b""
+
+    settings = _settings(kaggle_api_token="KGAT_test-token",
+                         kaggle_username="u", kaggle_key="k",
+                         kaggle_data_dir=str(tmp_path))
+    with pytest.raises(kaggle_retail.RulesNotAccepted, match="403"):
+        kaggle_retail.download_competition(
+            settings, "walmart", transport=transport)
+    assert seen["auth"] == "Bearer KGAT_test-token"
+    # Username without key (and no token) is still unconfigured.
+    partial = _settings(kaggle_username="u")
+    assert kaggle_retail.missing_credentials(partial) == ["KAGGLE_API_TOKEN"]
+    assert kaggle_retail.connector_status(
+        partial, "favorita")["status"] == "pending_credentials"
 
 
 # ------------------------------------------------------------------ loader
@@ -375,7 +423,8 @@ def scoped(client, monkeypatch, favorita_dir, rossmann_dir):
     monkeypatch.setattr(main, "settings", dataclasses.replace(
         main.settings, supabase_url=SUPABASE_URL,
         supabase_service_role_key="test-service-key",
-        supabase_jwt_secret=None, kaggle_username=None, kaggle_key=None))
+        supabase_jwt_secret=None, kaggle_api_token=None,
+        kaggle_username=None, kaggle_key=None))
     monkeypatch.setattr(auth_flow, "_jwks_client", lambda s: FakeJWKClient())
     monkeypatch.setattr(auth_flow, "_transport", FakeSupabase())
     yield

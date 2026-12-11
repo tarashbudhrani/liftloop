@@ -14,12 +14,24 @@ API/UI label them as pre-computed demo runs — never a live fit. A seeded
 run is inserted only when the workspace has no model run at all, so a
 newer real fit is never overwritten.
 
+Retail companies (real Kaggle data — Favorita / Walmart / Rossmann):
+the derived week-level aggregates + exact fitted Channel Truth runs
+were exported to ``app/seed_data/<slug>_seed.json.gz``
+(tools/export_retail_seed.py) and are seeded here so company
+workspaces survive ephemeral-host redeploys. Raw Kaggle rows are
+never in the repo (non-commercial / no-redistribution licence) —
+aggregates only, labelled as such. Company scoping is unchanged:
+only that company's members can see its workspace. A real operator
+load (load_retail) replaces the seeded aggregates and is never
+overwritten by seeding.
+
 Seeding is idempotent: existing workspaces are left untouched, so restarts
 never duplicate workspaces or rows.
 """
 
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import json
 import logging
@@ -29,6 +41,8 @@ from datetime import date, datetime, timezone
 
 from .contract import ContractRow, data_quality_report
 from .db import (
+    company_workspace,
+    get_or_create_company_workspace,
     get_or_create_simulated_workspace,
     latest_model_run,
     record_model_run,
@@ -164,8 +178,103 @@ def seed_demo_model_runs(conn: sqlite3.Connection) -> None:
         )
 
 
+RETAIL_SEED_SLUGS = ("favorita", "walmart", "rossmann")
+
+
+def seed_retail_workspace(
+    conn: sqlite3.Connection, slug: str
+) -> int | None:
+    """Seed one retail company's real aggregates + fitted run if absent.
+
+    Idempotent and non-destructive: if the company workspace already
+    has rows (seeded earlier or loaded by the operator via
+    load_retail), rows are left untouched; the pre-computed model run
+    is inserted only when the workspace has no run at all.
+    """
+    path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "seed_data", f"{slug}_seed.json.gz",
+    )
+    if not os.path.exists(path):
+        logger.warning(
+            "seed_data/%s_seed.json.gz not found; %s workspace not "
+            "seeded in this deployment.", slug, slug,
+        )
+        return None
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    existing = company_workspace(conn, slug)
+    if existing is not None and existing["row_count"] > 0:
+        workspace_id = int(existing["id"])
+    else:
+        ws = payload["workspace"]
+        workspace_id = get_or_create_company_workspace(
+            conn,
+            company_slug=slug,
+            name=ws["name"],
+            source_label=ws["source_label"],
+            lever_label=ws["lever_label"],
+            lever_unit=ws["lever_unit"],
+            outcome_label=ws["outcome_label"],
+        )
+        weeks, channels, states = (
+            payload["weeks"], payload["channels"], payload["states"],
+        )
+        rows = [
+            ContractRow(
+                week_start=date.fromisoformat(weeks[w]),
+                channel=channels[c],
+                state=states[s],
+                spend_usd=lever,
+                sales=sales,
+                outcome_metric=payload["outcome_metric"],
+                source=payload["source"],
+                is_sample=False,
+            )
+            for w, c, s, lever, sales in payload["rows"]
+        ]
+        stored = replace_workspace_rows(conn, workspace_id, rows)
+        stats = {
+            **payload.get("stats", {}),
+            "origin": "precomputed_seed",
+            "seeded_on_startup": True,
+            "exported_at": payload.get("exported_at"),
+        }
+        record_pull(
+            conn,
+            workspace_id,
+            payload["source"],
+            payload.get("loaded_at")
+            or datetime.now(timezone.utc).isoformat(),
+            stats,
+            payload.get("quality") or data_quality_report(rows),
+        )
+        logger.info(
+            "Seeded %s workspace %s with %s aggregate rows",
+            slug, workspace_id, stored,
+        )
+
+    run = payload.get("model_run")
+    if run and latest_model_run(conn, workspace_id) is None:
+        record_model_run(
+            conn,
+            workspace_id,
+            run["fitted_at"],
+            run["result"],
+            origin="precomputed_seed",
+        )
+        logger.info(
+            "Seeded pre-computed %s model run (fitted %s)",
+            slug, run["fitted_at"],
+        )
+    return workspace_id
+
+
 def seed_all(conn: sqlite3.Connection) -> None:
     """Seed everything a fresh deployment needs. Safe to call on every boot."""
     seed_trial_workspace(conn)
     seed_simulated_workspace(conn)
     seed_demo_model_runs(conn)
+    for slug in RETAIL_SEED_SLUGS:
+        seed_retail_workspace(conn, slug)

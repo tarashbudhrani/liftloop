@@ -232,6 +232,15 @@ estimated discount dollars; Rossmann: promotion store-days, no
 geography in the source). Datasets are fixed historical snapshots, not
 live feeds.
 
+All three companies were loaded + fitted offline (Dec 11, 2026) and
+their derived aggregates + fitted Channel Truth runs are seeded on
+startup from `backend/app/seed_data/<slug>_seed.json.gz`
+(origin `precomputed_seed`, labelled in the UI), so the workspaces
+survive Render free-tier redeploys. Company scoping still applies.
+Re-export after a fresh load/fit with
+`tools/export_retail_seed.py --company <slug> --db <db>`. The steps
+below are for re-loading from Kaggle directly.
+
 1. **Kaggle account + rules:** sign in at kaggle.com and accept the
    rules on each competition page (required, or downloads return
    `rules_not_accepted`):
@@ -239,17 +248,19 @@ live feeds.
    - Walmart: kaggle.com/competitions/m5-forecasting-accuracy/rules
    - Rossmann: kaggle.com/competitions/rossmann-store-sales/rules
 2. **API token:** kaggle.com -> profile -> **Settings -> API ->
-   Create New Token**. This downloads `kaggle.json` containing your
-   username + key. Treat the key as a secret: never paste it in chat,
+   Create New Token**. New-style tokens (`KGAT_...`) are preferred and
+   shown once — copy it then. (Legacy `kaggle.json` username + key
+   also works.) Treat the token as a secret: never paste it in chat,
    never commit it.
 3. **Backend env (Render):** service -> **Environment** -> add
-   `KAGGLE_USERNAME` and `KAGGLE_KEY` (from `kaggle.json`). Optional
+   `KAGGLE_API_TOKEN` (preferred; or legacy `KAGGLE_USERNAME` +
+   `KAGGLE_KEY`). Optional
    `KAGGLE_DATA_DIR` (raw-file cache; default `/tmp/liftloop-kaggle`).
    Redeploy. The Connections screen then shows each company as
    "Ready to load" instead of "Pending credentials".
 4. **Load each company** (idempotent; reload replaces aggregates):
    - Preferred, from a machine with repo + credentials:
-     `cd backend && KAGGLE_USERNAME=... KAGGLE_KEY=... .venv/bin/python -m app.load_retail --company favorita`
+     `cd backend && KAGGLE_API_TOKEN=... .venv/bin/python -m app.load_retail --company favorita`
      (repeat `walmart`, `rossmann`). Add `--dry-run` to
      download/aggregate/validate without storing, or
      `--data-dir <dir>` if you already extracted the files manually.
