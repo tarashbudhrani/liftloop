@@ -76,6 +76,14 @@ class Settings:
     # not on the production path. It exists for direct browser calls (e.g.
     # API docs / local dev). Comma-separated origins; set CORS_ORIGINS to
     # the Vercel URL in production if browser calls are ever added.
+    # Kaggle retail datasets (Phase 2: Favorita / Walmart M5 / Rossmann).
+    # Credentials are the operator's own Kaggle API token, server-side
+    # only, never logged or committed. Raw competition data is
+    # non-commercial / no-redistribution: it is downloaded to the cache
+    # dir at load time and only derived week-level aggregates are stored.
+    kaggle_username: str | None = os.environ.get("KAGGLE_USERNAME") or None
+    kaggle_key: str | None = os.environ.get("KAGGLE_KEY") or None
+    kaggle_data_dir: str | None = os.environ.get("KAGGLE_DATA_DIR") or None
     cors_origins: tuple[str, ...] = tuple(
         o.strip()
         for o in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",")

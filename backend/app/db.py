@@ -24,7 +24,11 @@ CREATE TABLE IF NOT EXISTS workspaces (
     name TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('trial_sample', 'connected', 'simulated')),
     source_label TEXT NOT NULL,
-    is_sample INTEGER NOT NULL DEFAULT 0
+    is_sample INTEGER NOT NULL DEFAULT 0,
+    company_slug TEXT,
+    lever_label TEXT,
+    lever_unit TEXT,
+    outcome_label TEXT
 );
 CREATE TABLE IF NOT EXISTS contract_rows (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,6 +106,14 @@ def _migrate(conn: sqlite3.Connection) -> None:
             "DEFAULT 'fit_job'"
         )
         conn.commit()
+    # Phase 2: company-bound retail workspaces carry the Supabase company
+    # slug plus honest lever/outcome labels (promotion item-days etc. —
+    # the lever is not ad spend and the UI must not call it spend).
+    ws_cols = conn.execute("PRAGMA table_info(workspaces)").fetchall()
+    for col in ("company_slug", "lever_label", "lever_unit", "outcome_label"):
+        if ws_cols and not any(c["name"] == col for c in ws_cols):
+            conn.execute(f"ALTER TABLE workspaces ADD COLUMN {col} TEXT")
+    conn.commit()
     cols = conn.execute("PRAGMA table_info(contract_rows)").fetchall()
     sales_col = next((c for c in cols if c["name"] == "sales"), None)
     if sales_col is not None and sales_col["notnull"]:
@@ -205,6 +217,10 @@ def list_workspaces(conn: sqlite3.Connection) -> list[dict]:
                 "kind": w["kind"],
                 "source_label": w["source_label"],
                 "is_sample": bool(w["is_sample"]),
+                "company_slug": w["company_slug"],
+                "lever_label": w["lever_label"],
+                "lever_unit": w["lever_unit"],
+                "outcome_label": w["outcome_label"],
                 "row_count": count,
             }
         )
@@ -387,3 +403,49 @@ def latest_model_run(conn: sqlite3.Connection, workspace_id: int) -> Optional[di
         "origin": row["origin"],
         "result": json.loads(row["result_json"]),
     }
+
+
+def get_or_create_company_workspace(
+    conn: sqlite3.Connection,
+    company_slug: str,
+    name: str,
+    source_label: str,
+    lever_label: str,
+    lever_unit: str,
+    outcome_label: str,
+) -> int:
+    """Company-bound real-data workspace (Phase 2 retail companies).
+
+    One workspace per company slug; is_sample always 0. Access scoping
+    (only members of that company) is enforced in the API layer using
+    company_slug — the row itself carries the binding.
+    """
+    existing = conn.execute(
+        "SELECT id FROM workspaces WHERE company_slug = ?", (company_slug,)
+    ).fetchone()
+    if existing:
+        conn.execute(
+            "UPDATE workspaces SET name = ?, source_label = ?, "
+            "lever_label = ?, lever_unit = ?, outcome_label = ? WHERE id = ?",
+            (name, source_label, lever_label, lever_unit, outcome_label,
+             int(existing["id"])),
+        )
+        conn.commit()
+        return int(existing["id"])
+    cur = conn.execute(
+        "INSERT INTO workspaces (name, kind, source_label, is_sample, "
+        "company_slug, lever_label, lever_unit, outcome_label) "
+        "VALUES (?, 'connected', ?, 0, ?, ?, ?, ?)",
+        (name, source_label, company_slug, lever_label, lever_unit,
+         outcome_label),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def company_workspace(conn: sqlite3.Connection, company_slug: str) -> Optional[dict]:
+    """Workspace dict for a company slug, or None if not loaded yet."""
+    for w in list_workspaces(conn):
+        if w.get("company_slug") == company_slug:
+            return w
+    return None

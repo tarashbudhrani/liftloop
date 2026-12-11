@@ -3,6 +3,7 @@
 Usage (from backend/):
     .venv/bin/python -m app.fit_mmm --workspace 1
     .venv/bin/python -m app.fit_mmm --workspace 3 --draws 500 --tune 500
+    .venv/bin/python -m app.fit_mmm --company favorita   # Phase 2 retail
 
 Fitting is deliberately a CLI/job action, never an API request: MCMC
 takes minutes on CPU and the public demo (Render free tier) must not
@@ -20,7 +21,7 @@ import sys
 from datetime import datetime, timezone
 
 from .config import settings
-from .db import connect, fetch_rows, list_workspaces, record_model_run
+from .db import company_workspace, connect, fetch_rows, list_workspaces, record_model_run
 from .mmm.engine import FitConfig, NotFittableError
 from .mmm.prepare import prepare_national_weekly
 from .seed import seed_all
@@ -28,7 +29,10 @@ from .seed import seed_all
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workspace", type=int, required=True)
+    parser.add_argument("--workspace", type=int, default=None)
+    parser.add_argument("--company", default=None,
+                        help="Company slug (favorita|walmart|rossmann); "
+                             "resolves to its bound workspace")
     parser.add_argument("--draws", type=int, default=1000)
     parser.add_argument("--tune", type=int, default=1000)
     parser.add_argument("--chains", type=int, default=4)
@@ -37,11 +41,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", default=None, help="SQLite path (default: settings)")
     args = parser.parse_args(argv)
 
+    if (args.workspace is None) == (args.company is None):
+        print("Pass exactly one of --workspace or --company.", file=sys.stderr)
+        return 1
     conn = connect(args.db or settings.database_path)
     seed_all(conn)
-    workspace = next(
-        (w for w in list_workspaces(conn) if w["id"] == args.workspace), None
-    )
+    if args.company is not None:
+        workspace = company_workspace(conn, args.company)
+        if workspace is None:
+            print(
+                f"No workspace loaded for company {args.company!r} yet. "
+                f"Run: python -m app.load_retail --company {args.company}",
+                file=sys.stderr,
+            )
+            return 1
+        args.workspace = workspace["id"]
+    else:
+        workspace = next(
+            (w for w in list_workspaces(conn) if w["id"] == args.workspace),
+            None,
+        )
     if workspace is None:
         print(f"Workspace {args.workspace} not found.", file=sys.stderr)
         return 1
@@ -85,8 +104,9 @@ def main(argv: list[str] | None = None) -> int:
         f"of {result.total_outcome:,.0f} total {result.outcome_metric}"
     )
     for c in result.channels:
+        lever = workspace.get("lever_label") or "spend"
         print(
-            f"  {c.channel:15s} spend ${c.total_spend_usd:>12,.0f}  "
+            f"  {c.channel:15s} {lever} {c.total_spend_usd:>12,.0f}  "
             f"incremental {c.estimate_median:>10,.0f}  "
             f"90% range [{c.range_low:,.0f} .. {c.range_high:,.0f}]  "
             f"rel.width {c.relative_range_width:.2f}  "

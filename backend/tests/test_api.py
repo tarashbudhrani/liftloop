@@ -102,7 +102,16 @@ def test_connectors_list_honest_statuses(client):
     r = client.get("/api/connectors")
     assert r.status_code == 200
     by_id = {c["id"]: c for c in r.json()["connectors"]}
-    assert set(by_id) == {"sample_trial", "ga4_bigquery", "meta_ads", "google_ads"}
+    assert set(by_id) == {
+        "sample_trial", "ga4_bigquery", "meta_ads", "google_ads",
+        "kaggle_favorita", "kaggle_walmart", "kaggle_rossmann",
+    }
+    # Phase 2 retail: pending Kaggle credentials, never fake-loaded.
+    for slug in ("favorita", "walmart", "rossmann"):
+        entry = by_id[f"kaggle_{slug}"]
+        if not os.environ.get("KAGGLE_USERNAME"):
+            assert entry["status"] == "pending_credentials"
+            assert entry["configured"] is False
     assert by_id["sample_trial"]["status"] == "trial"
     if not os.environ.get("META_ACCESS_TOKEN"):
         assert by_id["meta_ads"]["status"] == "pending_app_review"

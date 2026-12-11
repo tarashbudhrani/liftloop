@@ -124,8 +124,22 @@ def monday_of(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
-def validate_rows(rows: Iterable[ContractRow]) -> ValidationReport:
-    """Validate contract rows. Loud, specific, and never silently fixing data."""
+def validate_rows(
+    rows: Iterable[ContractRow],
+    known_channels: Optional[frozenset[str]] = None,
+    known_states: Optional[frozenset[str]] = None,
+    known_state_prefixes: tuple[str, ...] = (),
+) -> ValidationReport:
+    """Validate contract rows. Loud, specific, and never silently fixing data.
+
+    Retail company workspaces (Phase 2) pass their own channel/geo
+    registries: product families / departments / store types are the
+    "channels", and Ecuadorian provinces (EC-*) or DE-NATIONAL are the
+    geos. Defaults remain the ad-channel / US-state registries, so an
+    unregistered channel or geo still warns loudly.
+    """
+    channels_registry = KNOWN_CHANNELS if known_channels is None else known_channels
+    states_registry = US_STATE_CODES if known_states is None else known_states
     rows = list(rows)
     report = ValidationReport(row_count=len(rows))
 
@@ -171,9 +185,11 @@ def validate_rows(rows: Iterable[ContractRow]) -> ValidationReport:
             )
         seen_keys.add(key)
         series_weeks[(r.channel, r.state)].add(r.week_start)
-        if r.channel not in KNOWN_CHANNELS:
+        if r.channel not in channels_registry:
             unknown_channels.add(r.channel)
-        if r.state not in US_STATE_CODES:
+        if r.state not in states_registry and not any(
+            r.state.startswith(prefix) for prefix in known_state_prefixes
+        ):
             unknown_states.add(r.state)
 
     for ch in sorted(unknown_channels):
@@ -225,10 +241,20 @@ def validate_rows(rows: Iterable[ContractRow]) -> ValidationReport:
     return report
 
 
-def data_quality_report(rows: Iterable[ContractRow]) -> dict:
+def data_quality_report(
+    rows: Iterable[ContractRow],
+    known_channels: Optional[frozenset[str]] = None,
+    known_states: Optional[frozenset[str]] = None,
+    known_state_prefixes: tuple[str, ...] = (),
+) -> dict:
     """Summary a human can read: coverage, gaps, spend availability."""
     rows = list(rows)
-    validation = validate_rows(rows)
+    validation = validate_rows(
+        rows,
+        known_channels=known_channels,
+        known_states=known_states,
+        known_state_prefixes=known_state_prefixes,
+    )
     if not rows:
         return {"row_count": 0, "validation": validation.to_dict()}
     weeks = sorted({r.week_start for r in rows})

@@ -12,6 +12,12 @@ export type Workspace = {
   source_label: string;
   is_sample: boolean;
   row_count: number;
+  /** Phase 2 company binding (favorita|walmart|rossmann); null = demo. */
+  company_slug: string | null;
+  /** Honest lever naming: retail levers are not ad spend. */
+  lever_label: string | null;
+  lever_unit: string | null;
+  outcome_label: string | null;
 };
 
 export type ChannelSummary = {
@@ -113,7 +119,20 @@ export type Connector = {
 };
 
 export async function fetchJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+  // Forward the signed-in user's Supabase access token (mirrored to a
+  // cookie by the auth component) so the backend can scope company
+  // workspaces to members. Absent token = public demo workspaces only.
+  let token: string | undefined;
+  try {
+    const { cookies } = await import("next/headers");
+    token = (await cookies()).get("liftloop_access_token")?.value;
+  } catch {
+    token = undefined;
+  }
+  const res = await fetch(`${API_URL}${path}`, {
+    cache: "no-store",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
   if (!res.ok) throw new Error(`API ${path} returned ${res.status}`);
   return (await res.json()) as T;
 }
@@ -128,6 +147,8 @@ export function pickWorkspace(
 ): Workspace | undefined {
   return (
     workspaces.find((w) => String(w.id) === param) ??
+    // A signed-in growth leader lands on their company, not the trial.
+    workspaces.find((w) => w.company_slug) ??
     workspaces.find((w) => w.kind === "trial_sample") ??
     workspaces[0]
   );
@@ -150,8 +171,22 @@ export const compact = (n: number) =>
 
 export function workspaceBadge(w: Workspace): { label: string; tone: string } {
   if (w.kind === "simulated") return { label: "Simulated", tone: "violet" };
+  if (w.kind === "trial_sample") return { label: "Trial", tone: "amber" };
   if (w.is_sample) return { label: "Sample", tone: "amber" };
   return { label: "Live", tone: "green" };
+}
+
+/** Lever display: retail promotion/price levers are never shown as $. */
+export function leverLabel(w: Workspace): string {
+  return w.lever_label ?? "Spend";
+}
+
+export function leverIsUsd(w: Workspace): boolean {
+  return !w.lever_unit || w.lever_unit === "usd_estimate";
+}
+
+export function formatLever(w: Workspace, n: number): string {
+  return leverIsUsd(w) ? usd(n) : num(n);
 }
 
 export function workspaceDisplayName(w: Workspace): string {
@@ -205,6 +240,8 @@ export function channelColor(channel: string): string {
 export function outcomeLabel(metric: string): string {
   if (metric === "revenue_usd") return "Revenue";
   if (metric === "signups") return "Signups";
+  if (metric === "units_sold") return "Unit sales";
+  if (metric === "sales_eur") return "Sales (EUR)";
   return metric
     .split("_")
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))

@@ -303,3 +303,16 @@ def invite_member(settings, user: AuthUser, company_id: str,
         "note": invite_note,
         "invited_at": int(time.time()),
     }
+
+
+def user_company_roles(settings, user: AuthUser) -> dict[str, str]:
+    """company slug -> the user's role there (memberships auto-link)."""
+    memberships = list_memberships_for_user(settings, user)
+    companies = {c["id"]: c for c in list_companies(
+        settings, sorted({m["company_id"] for m in memberships}))}
+    roles: dict[str, str] = {}
+    for m in memberships:
+        company = companies.get(m["company_id"])
+        if company and company.get("slug"):
+            roles[company["slug"]] = m["role"]
+    return roles

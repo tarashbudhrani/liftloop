@@ -5,6 +5,9 @@ import {
   compact,
   fetchJson,
   formatDate,
+  formatLever,
+  leverIsUsd,
+  leverLabel,
   getWorkspaces,
   num,
   outcomeLabel,
@@ -77,7 +80,10 @@ export default async function ChannelTruthPage({
 
   const run = truth.status === "fitted" ? truth.run : null;
   const result = run?.result;
-  const outcome = result ? outcomeLabel(result.outcome_metric) : "Outcome";
+  const outcome = result
+    ? (active.outcome_label ?? outcomeLabel(result.outcome_metric))
+    : "Outcome";
+  const lever = leverLabel(active);
   const maxRange = result
     ? Math.max(
         result.baseline.range_high,
@@ -109,12 +115,13 @@ export default async function ChannelTruthPage({
           <h2>{truth.status === "not_fittable" ? "Not enough data to model yet" : "Model not fitted yet"}</h2>
           <p>
             {truth.status === "not_fittable"
-              ? "This workspace has no ad spend, so channel effects can’t be estimated. Connect an ad account to unlock Channel Truth."
+              ? (truth.reason ??
+                "This workspace has no lever data, so channel effects can’t be estimated yet.")
               : "The Bayesian MMM runs as a scheduled job. Results will appear here after the first fit."}
           </p>
           <p style={{ marginTop: 18 }}>
             <a className="btn btn-primary" href={`/connections?workspace=${active.id}`}>
-              Connect ad accounts
+              View connections
             </a>
           </p>
         </div>
@@ -135,7 +142,7 @@ export default async function ChannelTruthPage({
                   ? `${Math.round(result.baseline.share_of_outcome_median * 100)}%`
                   : "—"}
               </div>
-              <div className="kpi-sub">would happen without ads</div>
+              <div className="kpi-sub">would happen without the lever</div>
             </div>
             <div className="kpi">
               <div className="kpi-label">Channels modelled</div>
@@ -171,11 +178,11 @@ export default async function ChannelTruthPage({
                 <thead>
                   <tr>
                     <th>Channel</th>
-                    <th>Spend</th>
+                    <th>{lever}</th>
                     <th>Incremental {outcome.toLowerCase()}</th>
                     <th style={{ textAlign: "left" }}>90% range</th>
                     <th>Share</th>
-                    <th>Cost / {outcome.replace(/s$/, "").toLowerCase()}</th>
+                    <th>{leverIsUsd(active) ? `Cost / ${outcome.replace(/s$/, "").toLowerCase()}` : `${lever} / outcome`}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -192,7 +199,7 @@ export default async function ChannelTruthPage({
                             {channelLabel(c.channel)}
                           </span>
                         </td>
-                        <td>{usd(c.total_spend_usd)}</td>
+                        <td>{formatLever(active, c.total_spend_usd)}</td>
                         <td>
                           <div className="cell-main">{num(c.estimate_median)}</div>
                           <div className="cell-sub">
@@ -211,7 +218,9 @@ export default async function ChannelTruthPage({
                         <td>{Math.round(c.share_of_outcome_median * 100)}%</td>
                         <td>
                           {c.cost_per_outcome_median !== null
-                            ? usd(c.cost_per_outcome_median)
+                            ? leverIsUsd(active)
+                              ? usd(c.cost_per_outcome_median)
+                              : c.cost_per_outcome_median.toFixed(2)
                             : "—"}
                         </td>
                       </tr>

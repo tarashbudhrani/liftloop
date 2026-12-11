@@ -12,7 +12,7 @@ import sqlite3
 from typing import Optional
 
 from ..config import Settings
-from . import ga4_bigquery, google_ads, meta_ads
+from . import ga4_bigquery, google_ads, kaggle_retail, meta_ads
 from .oauth import has_grant, missing_setup, provider_oauth
 
 
@@ -192,5 +192,31 @@ def list_connector_statuses(
             **_oauth_fields(settings, conn, "google"),
         }
     )
+
+    # --- Kaggle retail companies (Phase 2) --------------------------------
+    # Favorita / Walmart / Rossmann: real retail data, promotion/price
+    # lever (not ad spend), non-commercial licence, raw data never
+    # redistributed. connected_live only when aggregates are stored.
+    for slug in ("favorita", "walmart", "rossmann"):
+        stored = 0
+        workspace = None
+        if conn is not None:
+            row = conn.execute(
+                "SELECT w.id, w.name, COUNT(r.id) AS row_count "
+                "FROM workspaces w LEFT JOIN contract_rows r "
+                "ON r.workspace_id = w.id WHERE w.company_slug = ? "
+                "GROUP BY w.id",
+                (slug,),
+            ).fetchone()
+            if row is not None:
+                stored = int(row["row_count"])
+                workspace = {
+                    "workspace_id": row["id"],
+                    "workspace_name": row["name"],
+                    "row_count": stored,
+                }
+        entry = kaggle_retail.connector_status(settings, slug, stored)
+        entry["workspace"] = workspace
+        statuses.append(entry)
 
     return statuses

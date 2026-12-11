@@ -219,7 +219,57 @@ inactivity (one click to restore) and invite emails use Supabase's
 shared sender with low rate limits — fine for demo/pitch, custom SMTP
 later.
 
-## H. Costs
+## H. Phase 2 retail data: Favorita / Walmart M5 / Rossmann (Kaggle)
+
+Real retail datasets, one per company. Licence first: Kaggle
+competition data is **non-commercial and must not be redistributed** —
+raw files are never committed to GitHub or bundled in the demo. The
+connector downloads them at load time with your own Kaggle credentials
+to a server cache outside the repo, aggregates to week-level rows, and
+stores only those derived aggregates. The lever is promotion/price
+intensity, **not ad spend** (Favorita: promotion item-days; Walmart:
+estimated discount dollars; Rossmann: promotion store-days, no
+geography in the source). Datasets are fixed historical snapshots, not
+live feeds.
+
+1. **Kaggle account + rules:** sign in at kaggle.com and accept the
+   rules on each competition page (required, or downloads return
+   `rules_not_accepted`):
+   - Favorita: kaggle.com/competitions/store-sales-time-series-forecasting/rules
+   - Walmart: kaggle.com/competitions/m5-forecasting-accuracy/rules
+   - Rossmann: kaggle.com/competitions/rossmann-store-sales/rules
+2. **API token:** kaggle.com -> profile -> **Settings -> API ->
+   Create New Token**. This downloads `kaggle.json` containing your
+   username + key. Treat the key as a secret: never paste it in chat,
+   never commit it.
+3. **Backend env (Render):** service -> **Environment** -> add
+   `KAGGLE_USERNAME` and `KAGGLE_KEY` (from `kaggle.json`). Optional
+   `KAGGLE_DATA_DIR` (raw-file cache; default `/tmp/liftloop-kaggle`).
+   Redeploy. The Connections screen then shows each company as
+   "Ready to load" instead of "Pending credentials".
+4. **Load each company** (idempotent; reload replaces aggregates):
+   - Preferred, from a machine with repo + credentials:
+     `cd backend && KAGGLE_USERNAME=... KAGGLE_KEY=... .venv/bin/python -m app.load_retail --company favorita`
+     (repeat `walmart`, `rossmann`). Add `--dry-run` to
+     download/aggregate/validate without storing, or
+     `--data-dir <dir>` if you already extracted the files manually.
+   - Or, signed in as that company's growth leader/admin:
+     `POST /api/companies/<slug>/retail/load` with your session token.
+     Warning: competition zips are 40-650 MB; on Render's free tier
+     this can exceed request timeouts and the SQLite aggregates are
+     ephemeral (lost on redeploy/spin-down, like the GA4 workspace) —
+     reload after redeploys, or load locally for a persistent demo DB.
+5. **Fit Channel Truth per company** (MCMC is a job, never a request;
+   needs `backend/requirements-mmm.txt` installed):
+   `.venv/bin/python -m app.fit_mmm --company favorita` (etc.).
+   Until a fit is stored, Channel Truth honestly shows "not fitted".
+6. **Verify scoping:** sign in as Favorita/Walmart's growth leader —
+   the switcher shows Favorita, Walmart, and the Sample trial; sign in
+   as Rossmann's leader — only Rossmann + trial. Company workspaces
+   are invisible (404) to non-members and signed-out visitors.
+
+
+## I. Costs
 
 $0/month on GitHub + Render free + Vercel Hobby for this workload. The only
 paid triggers would be choosing Render's always-on instance (removes cold

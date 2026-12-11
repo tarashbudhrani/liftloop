@@ -19,14 +19,17 @@ from pydantic import BaseModel
 
 from . import auth as auth_flow
 from .config import settings
+from .connectors import kaggle_retail
 from .connectors import oauth as oauth_flow
 from .connectors.errors import ConnectorDataError, ConnectorNotConfigured
+from .connectors.kaggle_retail import RulesNotAccepted
 from .connectors.ga4_bigquery import SOURCE_NAME as GA4_SOURCE
 from .connectors.ga4_bigquery import GoogleBigQueryRunner
 from .connectors.registry import list_connector_statuses
 from .contract import data_quality_report
 from .db import connect, fetch_rows, latest_model_run, latest_pull, list_workspaces
 from .ga4_workspace import load_ga4_workspace
+from .retail_workspace import load_retail_workspace
 from .mmm.engine import NotFittableError
 from .mmm.prepare import prepare_national_weekly
 from .seed import seed_all
@@ -74,14 +77,85 @@ def health() -> dict:
     return {"status": "ok", "service": "incrementality-agent", "day": 3}
 
 
+def optional_user(authorization: Optional[str] = Header(default=None)):
+    """Verified user if a bearer token is present, else None.
+
+    Phase 2 scoping: company-bound workspaces (Favorita/Walmart/
+    Rossmann) are visible only to members of that company. Trial/
+    simulated/GA4 demo workspaces stay public. When Supabase auth is
+    not configured at all (local demo), everything is visible and the
+    UI badges demo mode — scoping only bites on a configured
+    deployment, where the frontend forwards the session token.
+    An invalid token is a 401, never silently downgraded to public.
+    """
+    if auth_flow.missing_env(settings):
+        return None
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        return auth_flow.verify_token(
+            settings, authorization.split(" ", 1)[1].strip()
+        )
+    except auth_flow.AuthError as e:
+        raise HTTPException(status_code=401, detail=str(e)) from e
+
+
+def _visible_workspaces(user) -> list[dict]:
+    all_ws = list_workspaces(get_conn())
+    if auth_flow.missing_env(settings):
+        return all_ws
+    slugs: set[str] = set()
+    if user is not None:
+        try:
+            slugs = set(auth_flow.user_company_roles(settings, user))
+        except auth_flow.SupabaseUpstreamError as e:
+            raise HTTPException(status_code=502, detail=str(e)) from e
+    return [
+        w for w in all_ws
+        if not w.get("company_slug") or w["company_slug"] in slugs
+    ]
+
+
+def _quality(rows, workspace: dict) -> dict:
+    """Data-quality report with the workspace's own registries."""
+    spec = kaggle_retail.SPECS.get(workspace.get("company_slug") or "")
+    if spec is None:
+        return data_quality_report(rows)
+    return data_quality_report(
+        rows,
+        known_channels=spec.known_channels,
+        known_states=spec.known_states,
+        known_state_prefixes=spec.known_state_prefixes,
+    )
+
+
 @app.get("/api/workspaces")
-def workspaces() -> dict:
-    return {"workspaces": list_workspaces(get_conn())}
+def workspaces(user=Depends(optional_user)) -> dict:
+    return {"workspaces": _visible_workspaces(user)}
 
 
-def _workspace_or_404(workspace_id: int) -> dict:
+def _workspace_or_404(workspace_id: int, user=None) -> dict:
     for w in list_workspaces(get_conn()):
         if w["id"] == workspace_id:
+            if w.get("company_slug") and not auth_flow.missing_env(settings):
+                # Company data: members only. 404 (not 403) for
+                # non-members so workspace existence is not leaked;
+                # a signed-in member of another company gets the same.
+                slugs = set()
+                if user is not None:
+                    try:
+                        slugs = set(
+                            auth_flow.user_company_roles(settings, user)
+                        )
+                    except auth_flow.SupabaseUpstreamError as e:
+                        raise HTTPException(
+                            status_code=502, detail=str(e)
+                        ) from e
+                if w["company_slug"] not in slugs:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Workspace {workspace_id} not found",
+                    )
             return w
     raise HTTPException(status_code=404, detail=f"Workspace {workspace_id} not found")
 
@@ -92,25 +166,26 @@ def contract_table(
     channel: Optional[str] = None,
     state: Optional[str] = None,
     limit: int = Query(default=500, ge=1, le=20000),
+    user=Depends(optional_user),
 ) -> dict:
     """The clean contract table for a workspace, plus its quality report."""
-    workspace = _workspace_or_404(workspace_id)
+    workspace = _workspace_or_404(workspace_id, user)
     rows = fetch_rows(get_conn(), workspace_id, channel=channel, state=state, limit=limit)
     return {
         "workspace": workspace,
         "rows": [r.model_dump(mode="json") for r in rows],
-        "quality": data_quality_report(rows),
+        "quality": _quality(rows, workspace),
     }
 
 
 @app.get("/api/workspaces/{workspace_id}/summary")
-def workspace_summary(workspace_id: int) -> dict:
+def workspace_summary(workspace_id: int, user=Depends(optional_user)) -> dict:
     """Per-channel totals computed from stored rows (nothing hardcoded).
 
     Totals are null — never a fake zero — when the source carries no such
     measure (GA4 feed has no spend; Meta/Google feeds have no sales).
     """
-    workspace = _workspace_or_404(workspace_id)
+    workspace = _workspace_or_404(workspace_id, user)
     rows = fetch_rows(get_conn(), workspace_id, limit=100000)
     by_channel: dict[str, dict] = defaultdict(
         lambda: {
@@ -150,7 +225,7 @@ def workspace_summary(workspace_id: int) -> dict:
     return {
         "workspace": workspace,
         "channels": channels,
-        "quality": data_quality_report(rows),
+        "quality": _quality(rows, workspace),
         "latest_pull": latest_pull(get_conn(), workspace_id),
     }
 
@@ -274,7 +349,7 @@ def oauth_callback(
 
 
 @app.get("/api/workspaces/{workspace_id}/channel-truth")
-def channel_truth(workspace_id: int) -> dict:
+def channel_truth(workspace_id: int, user=Depends(optional_user)) -> dict:
     """Latest stored MMM fit for a workspace (Channel Truth screen).
 
     Fitting is a CLI/job action (`python -m app.fit_mmm --workspace <id>`);
@@ -282,7 +357,7 @@ def channel_truth(workspace_id: int) -> dict:
     the stored run, "not_fitted" when fittable but no run exists yet, or
     "not_fittable" with the reason (e.g. revenue-only workspace).
     """
-    workspace = _workspace_or_404(workspace_id)
+    workspace = _workspace_or_404(workspace_id, user)
     run = latest_model_run(get_conn(), workspace_id)
     if run is not None:
         return {"workspace": workspace, "status": "fitted", "run": run}
@@ -310,12 +385,12 @@ def channel_truth(workspace_id: int) -> dict:
 
 
 # ------------------------------------------------------------- Phase 1 auth
-# Supabase-backed companies/memberships/invites. Scope note: the demo
-# workspace endpoints above stay public in Phase 1 (they serve labelled
-# SAMPLE/SIMULATED data and the existing screens must not break).
-# Company data endpoints (/api/me, members, invite) are fully scoped:
-# verified JWT + membership + role checks on every call. Phase 2 ties
-# each company's real dataset to its membership scope.
+# Supabase-backed companies/memberships/invites. Phase 2: company-bound
+# retail workspaces are membership-scoped in the workspace endpoints
+# above (optional_user/_visible_workspaces); trial/simulated demo
+# workspaces stay public and labelled. Company endpoints (/api/me,
+# members, invite, retail load) require a verified JWT + membership +
+# role checks on every call.
 
 
 def _setup_required_response(missing: list[str]) -> JSONResponse:
@@ -405,3 +480,51 @@ def company_invite(
         raise HTTPException(status_code=422, detail=str(e)) from e
     except auth_flow.SupabaseUpstreamError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+@app.post("/api/companies/{slug}/retail/load")
+def retail_load(slug: str, user=Depends(current_user)) -> dict:
+    """Trigger a Kaggle retail load for a company (growth leader/admin).
+
+    Downloads with the operator's Kaggle env credentials, aggregates,
+    and stores derived rows only. Honest failures: 503
+    pending_credentials / rules_not_accepted, 403 non-member or
+    insufficient role, 502 download/aggregation failure. Large
+    downloads may exceed free-tier request timeouts — the CLI
+    (python -m app.load_retail) is the primary path; see DEPLOY.md H.
+    """
+    if slug not in kaggle_retail.SPECS:
+        raise HTTPException(status_code=404, detail=f"Unknown company {slug}")
+    try:
+        roles = auth_flow.user_company_roles(settings, user)
+    except auth_flow.SupabaseUpstreamError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+    if slug not in roles:
+        raise HTTPException(
+            status_code=403, detail="You are not a member of this company."
+        )
+    if roles[slug] not in auth_flow.INVITER_ROLES:
+        raise HTTPException(
+            status_code=403,
+            detail="Only a growth leader or admin can load company data.",
+        )
+    try:
+        result = load_retail_workspace(get_conn(), settings, slug)
+    except ConnectorNotConfigured as e:
+        return JSONResponse(status_code=503, content={
+            "status": "pending_credentials", "detail": str(e)})
+    except RulesNotAccepted as e:
+        return JSONResponse(status_code=503, content={
+            "status": "rules_not_accepted", "detail": str(e)})
+    except (ConnectorDataError, ValueError) as e:
+        raise HTTPException(status_code=502, detail=f"Retail load failed: {e}") from e
+    quality = result.pop("quality")
+    result["quality_summary"] = {
+        "week_range": quality.get("week_range"),
+        "week_count": quality.get("week_count"),
+        "channels": quality.get("channels"),
+        "state_count": quality.get("state_count"),
+        "validation_errors": len(quality["validation"]["errors"]),
+        "validation_warnings": len(quality["validation"]["warnings"]),
+    }
+    return result

@@ -69,6 +69,15 @@ export function SidebarAuth() {
     let cancelled = false;
     const apply = (session: { user: { email?: string | null }; access_token: string } | null) => {
       if (cancelled) return;
+      // Mirror the access token to a cookie so server components can
+      // forward it to the API for company-workspace scoping. Same
+      // exposure class as the localStorage session Supabase already
+      // keeps; cleared on sign-out.
+      if (session) {
+        document.cookie = `liftloop_access_token=${session.access_token}; path=/; max-age=3600; samesite=lax`;
+      } else {
+        document.cookie = "liftloop_access_token=; path=/; max-age=0; samesite=lax";
+      }
       setEmail(session?.user.email ?? null);
       if (session) {
         fetchMe(session.access_token).then((m) => {

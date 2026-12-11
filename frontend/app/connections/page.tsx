@@ -14,12 +14,18 @@ const PROVIDER_STYLE: Record<string, { bg: string; mark: string }> = {
   google_ads: { bg: "linear-gradient(135deg,#ea4335,#c5221f)", mark: "G" },
   ga4_bigquery: { bg: "linear-gradient(135deg,#f9ab00,#e37400)", mark: "GA" },
   sample_trial: { bg: "linear-gradient(135deg,#4f46e5,#7c3aed)", mark: "S" },
+  kaggle_favorita: { bg: "linear-gradient(135deg,#0f766e,#115e59)", mark: "F" },
+  kaggle_walmart: { bg: "linear-gradient(135deg,#0071ce,#004f9f)", mark: "W" },
+  kaggle_rossmann: { bg: "linear-gradient(135deg,#c8102e,#8f0b21)", mark: "R" },
 };
 
 function statusPill(c: Connector): { label: string; tone: string } {
   if (c.status === "connected_live") return { label: "Connected", tone: "green" };
   if (c.oauth?.authorized) return { label: "Authorized · sync pending", tone: "amber" };
-  if (c.status === "trial") return { label: "Active", tone: "amber" };
+  if (c.status === "trial") return { label: "Trial", tone: "amber" };
+  if (c.status === "pending_credentials")
+    return { label: "Pending credentials", tone: "gray" };
+  if (c.status === "ready") return { label: "Ready to load", tone: "amber" };
   if (c.status === "configured_not_pulled")
     return { label: "Ready to sync", tone: "amber" };
   return { label: "Not connected", tone: "gray" };
@@ -98,7 +104,7 @@ export default async function ConnectionsPage({
                     <span className="small muted">You’re viewing this workspace</span>
                   ) : (
                     <a className="btn btn-primary btn-sm" href={`/?workspace=${sampleWorkspace.id}`}>
-                      Use sample data
+                      Use trial data
                     </a>
                   )
                 ) : c.status === "connected_live" && c.workspace ? (

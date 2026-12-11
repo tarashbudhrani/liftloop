@@ -17,3 +17,13 @@ credentials*.json
 
 # generated test data (regenerate with tools/generate_realistic_data.py)
 tools/output/
+
+# Kaggle raw competition data — non-commercial, NO redistribution.
+# Downloaded at load time to a cache outside the repo; never commit.
+kaggle-data/
+*train.csv
+sell_prices.csv
+sales_train_validation.csv
+calendar.csv
+stores.csv
+store.csv

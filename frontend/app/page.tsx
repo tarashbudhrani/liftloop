@@ -4,7 +4,10 @@ import {
   channelLabel,
   fetchJson,
   formatDate,
+  formatLever,
   getWorkspaces,
+  leverIsUsd,
+  leverLabel,
   issueCounts,
   num,
   outcomeLabel,
@@ -36,7 +39,11 @@ export default async function OverviewPage({
   const hasSales = channels.some((c) => c.total_sales !== null);
   const totalSpend = channels.reduce((a, c) => a + (c.total_spend_usd ?? 0), 0);
   const totalSales = channels.reduce((a, c) => a + (c.total_sales ?? 0), 0);
-  const outcome = outcomeLabel(quality.outcome_metrics?.[0] ?? "signups");
+  const outcome =
+    workspace.outcome_label ??
+    outcomeLabel(quality.outcome_metrics?.[0] ?? "signups");
+  const lever = leverLabel(workspace);
+  const leverUsd = leverIsUsd(workspace);
   const isRevenue = quality.outcome_metrics?.[0] === "revenue_usd";
   const errors = quality.validation.errors;
   const warnings = quality.validation.warnings;
@@ -61,8 +68,8 @@ export default async function OverviewPage({
 
       <div className="kpis">
         <div className="kpi">
-          <div className="kpi-label">Total spend</div>
-          <div className="kpi-value">{hasSpend ? usd(totalSpend) : "—"}</div>
+          <div className="kpi-label">Total {lever.toLowerCase()}</div>
+          <div className="kpi-value">{hasSpend ? formatLever(workspace, totalSpend) : "—"}</div>
           <div className="kpi-sub">{channels.length} channels</div>
         </div>
         <div className="kpi">
@@ -73,13 +80,19 @@ export default async function OverviewPage({
           <div className="kpi-sub">from your own sales data</div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">Blended cost / {outcome.replace(/s$/, "").toLowerCase()}</div>
+          <div className="kpi-label">
+            {leverUsd
+              ? `Blended cost / ${outcome.replace(/s$/, "").toLowerCase()}`
+              : `${outcome} per 1,000 ${lever.toLowerCase()}`}
+          </div>
           <div className="kpi-value">
-            {hasSpend && hasSales && totalSales > 0 && !isRevenue
+            {hasSpend && hasSales && totalSales > 0 && leverUsd && !isRevenue
               ? usd(totalSpend / totalSales)
-              : hasSpend && hasSales && totalSales > 0
+              : hasSpend && hasSales && totalSales > 0 && leverUsd
                 ? `${(totalSales / totalSpend).toFixed(2)}×`
-                : "—"}
+                : hasSpend && hasSales && totalSpend > 0
+                  ? num((totalSales / totalSpend) * 1000)
+                  : "—"}
           </div>
           <div className="kpi-sub">{isRevenue ? "revenue per $1 spend" : "before incrementality"}</div>
         </div>
@@ -100,7 +113,7 @@ export default async function OverviewPage({
           <div>
             <div className="card-title">Channels</div>
             <div className="card-sub">
-              Spend and {outcome.toLowerCase()} by channel. Causal effects live in Channel Truth.
+              {lever} and {outcome.toLowerCase()} by channel. Causal effects live in Channel Truth.
             </div>
           </div>
           <div className="chip-row">
@@ -119,8 +132,8 @@ export default async function OverviewPage({
             <thead>
               <tr>
                 <th>Channel</th>
-                <th>Spend</th>
-                <th>Share of spend</th>
+                <th>{lever}</th>
+                <th>Share of lever</th>
                 <th>{outcome}</th>
                 <th>States</th>
               </tr>
@@ -135,7 +148,7 @@ export default async function OverviewPage({
                     </span>
                   </td>
                   <td className="cell-main">
-                    {c.total_spend_usd === null ? "—" : usd(c.total_spend_usd)}
+                    {c.total_spend_usd === null ? "—" : formatLever(workspace, c.total_spend_usd)}
                   </td>
                   <td style={{ minWidth: 140 }}>
                     {c.total_spend_usd !== null && hasSpend ? (
