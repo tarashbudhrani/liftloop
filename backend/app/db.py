@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS model_runs (
     runtime_seconds REAL NOT NULL,
     config_json TEXT NOT NULL,
     diagnostics_json TEXT NOT NULL,
-    result_json TEXT NOT NULL
+    result_json TEXT NOT NULL,
+    origin TEXT NOT NULL DEFAULT 'fit_job'
 );
 CREATE TABLE IF NOT EXISTS connector_pulls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,6 +90,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
             DROP TABLE workspaces;
             ALTER TABLE workspaces_new RENAME TO workspaces;
             """
+        )
+        conn.commit()
+    # Day 3 fix: model_runs.origin distinguishes a fit run by the CLI job
+    # ('fit_job') from a pre-computed demo run seeded on fresh deploys
+    # ('precomputed_demo_seed'), so the UI never implies a live fit.
+    mr_cols = conn.execute("PRAGMA table_info(model_runs)").fetchall()
+    if mr_cols and not any(c["name"] == "origin" for c in mr_cols):
+        conn.execute(
+            "ALTER TABLE model_runs ADD COLUMN origin TEXT NOT NULL "
+            "DEFAULT 'fit_job'"
         )
         conn.commit()
     cols = conn.execute("PRAGMA table_info(contract_rows)").fetchall()
@@ -335,13 +346,16 @@ def record_model_run(
     workspace_id: int,
     fitted_at_iso: str,
     result: dict,
+    origin: str = "fit_job",
 ) -> int:
     """Store a completed MMM fit. Fitting is a CLI/job action; the API
-    only ever serves stored runs, so a request never triggers MCMC."""
+    only ever serves stored runs, so a request never triggers MCMC.
+    ``origin`` is 'fit_job' for a real fit run here, or
+    'precomputed_demo_seed' for a demo run fitted offline and seeded."""
     cur = conn.execute(
         "INSERT INTO model_runs "
         "(workspace_id, engine, fitted_at, runtime_seconds, config_json, "
-        "diagnostics_json, result_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "diagnostics_json, result_json, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             workspace_id,
             result["engine"],
@@ -350,6 +364,7 @@ def record_model_run(
             json.dumps(result["config"]),
             json.dumps(result["diagnostics"]),
             json.dumps(result),
+            origin,
         ),
     )
     conn.commit()
@@ -369,5 +384,6 @@ def latest_model_run(conn: sqlite3.Connection, workspace_id: int) -> Optional[di
         "engine": row["engine"],
         "fitted_at": row["fitted_at"],
         "runtime_seconds": row["runtime_seconds"],
+        "origin": row["origin"],
         "result": json.loads(row["result_json"]),
     }

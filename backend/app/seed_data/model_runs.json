@@ -1,0 +1,324 @@
+{
+  "label": "Pre-computed demo model runs \u2014 fitted offline (Day 3, PyMC-Marketing) on the SAMPLE trial and SIMULATED realistic workspaces, exported exactly as produced. Seeded on fresh deploys because the free-tier host cannot run MCMC; never a live fit.",
+  "exported_from": "local backend/data/agent.db model_runs (latest run per workspace)",
+  "runs": [
+    {
+      "workspace_kind": "simulated",
+      "workspace_name": "Realistic Sim Co (SIMULATED)",
+      "origin": "precomputed_demo_seed",
+      "engine": "pymc-marketing",
+      "fitted_at": "2026-12-11T02:51:41.637107+00:00",
+      "runtime_seconds": 84.71,
+      "config": {
+        "draws": 1000,
+        "tune": 1000,
+        "chains": 4,
+        "target_accept": 0.9,
+        "random_seed": 42,
+        "credible_interval": 0.9,
+        "nuts_sampler": "nutpie",
+        "yearly_seasonality": 2
+      },
+      "diagnostics": {
+        "max_r_hat": 1.0149,
+        "min_ess_bulk": 450.8,
+        "divergences": 13,
+        "verdict": "warning",
+        "notes": [
+          "max R-hat 1.015 > 1.01 \u2014 chains mostly agree, treat ranges with care.",
+          "13 divergent transition(s) \u2014 geometry is difficult somewhere; estimates may be biased."
+        ]
+      },
+      "result": {
+        "engine": "pymc-marketing",
+        "engine_version": "1.5.0",
+        "config": {
+          "draws": 1000,
+          "tune": 1000,
+          "chains": 4,
+          "target_accept": 0.9,
+          "random_seed": 42,
+          "credible_interval": 0.9,
+          "nuts_sampler": "nutpie",
+          "yearly_seasonality": 2
+        },
+        "outcome_metric": "signups",
+        "week_start": "2024-01-01",
+        "week_end": "2025-12-22",
+        "week_count": 104,
+        "total_outcome": 5627270.1,
+        "baseline": {
+          "estimate_median": 2964181.5,
+          "range_low": 1642894.8,
+          "range_high": 3692501.9,
+          "share_of_outcome_median": 0.526753016529276
+        },
+        "channels": [
+          {
+            "channel": "meta",
+            "total_spend_usd": 30027632.71,
+            "estimate_median": 805623.8,
+            "estimate_mean": 809893.1,
+            "range_low": 127243.5,
+            "range_high": 1533892.0,
+            "share_of_outcome_median": 0.1432,
+            "outcome_per_dollar_median": 0.02683,
+            "cost_per_outcome_median": 37.27,
+            "relative_range_width": 1.746
+          },
+          {
+            "channel": "google_search",
+            "total_spend_usd": 24216722.86,
+            "estimate_median": 693636.7,
+            "estimate_mean": 728569.7,
+            "range_low": 90605.1,
+            "range_high": 1483866.1,
+            "share_of_outcome_median": 0.1233,
+            "outcome_per_dollar_median": 0.02864,
+            "cost_per_outcome_median": 34.91,
+            "relative_range_width": 2.009
+          },
+          {
+            "channel": "podcast",
+            "total_spend_usd": 7391008.13,
+            "estimate_median": 626261.1,
+            "estimate_mean": 647390.7,
+            "range_low": 268439.9,
+            "range_high": 1077555.5,
+            "share_of_outcome_median": 0.1113,
+            "outcome_per_dollar_median": 0.08473,
+            "cost_per_outcome_median": 11.8,
+            "relative_range_width": 1.292
+          },
+          {
+            "channel": "tiktok",
+            "total_spend_usd": 19443527.69,
+            "estimate_median": 292390.5,
+            "estimate_mean": 441292.7,
+            "range_low": 26706.4,
+            "range_high": 1453410.5,
+            "share_of_outcome_median": 0.052,
+            "outcome_per_dollar_median": 0.01504,
+            "cost_per_outcome_median": 66.5,
+            "relative_range_width": 4.879
+          },
+          {
+            "channel": "affiliate",
+            "total_spend_usd": 2385004.63,
+            "estimate_median": 140510.3,
+            "estimate_mean": 149454.8,
+            "range_low": 25175.1,
+            "range_high": 304415.1,
+            "share_of_outcome_median": 0.025,
+            "outcome_per_dollar_median": 0.05891,
+            "cost_per_outcome_median": 16.97,
+            "relative_range_width": 1.987
+          }
+        ],
+        "diagnostics": {
+          "max_r_hat": 1.0149,
+          "min_ess_bulk": 450.8,
+          "divergences": 13,
+          "verdict": "warning",
+          "notes": [
+            "max R-hat 1.015 > 1.01 \u2014 chains mostly agree, treat ranges with care.",
+            "13 divergent transition(s) \u2014 geometry is difficult somewhere; estimates may be biased."
+          ]
+        },
+        "runtime_seconds": 84.71,
+        "preparation": {
+          "rows_in": 5350,
+          "null_spend_rows_excluded": 75,
+          "null_sales_rows_excluded": 81,
+          "negative_sales_rows_excluded": 17,
+          "negative_spend_rows_excluded": 0,
+          "grain": "national weekly (channel spend summed over states)",
+          "weeks_in_fit": 104,
+          "week_range": [
+            "2024-01-01",
+            "2025-12-22"
+          ],
+          "weeks_dropped_no_outcome": 0,
+          "states_aggregated": 12,
+          "channels_in_fit": [
+            "affiliate",
+            "google_search",
+            "meta",
+            "podcast",
+            "tiktok"
+          ],
+          "channels_dropped_no_spend": [],
+          "absent_channel_week_cells_treated_as_zero_spend": 60,
+          "outcome_metrics_seen": [
+            "signups"
+          ],
+          "rules": "null/negative cells excluded and counted; absent channel-week = $0 spend (cold-start or dropped row \u2014 indistinguishable, counted above); outcome = sum of row sales (observed total)."
+        },
+        "model_notes": [
+          "National weekly fit; geo-level (channel x state) is the next step.",
+          "Geometric adstock (8-week carry-over) + logistic saturation; 2 Fourier yearly-seasonality pairs; linear trend control.",
+          "Regularizing domain priors (intercept Normal(0.5,0.5), saturation beta HalfNormal(0.5) on scaled outcome); no lift-test calibration yet \u2014 ranges are model-only doubt until experiments calibrate them."
+        ]
+      }
+    },
+    {
+      "workspace_kind": "trial_sample",
+      "workspace_name": "Sample Company (trial)",
+      "origin": "precomputed_demo_seed",
+      "engine": "pymc-marketing",
+      "fitted_at": "2026-12-11T02:49:52.917100+00:00",
+      "runtime_seconds": 329.7,
+      "config": {
+        "draws": 1000,
+        "tune": 1000,
+        "chains": 4,
+        "target_accept": 0.9,
+        "random_seed": 42,
+        "credible_interval": 0.9,
+        "nuts_sampler": "nutpie",
+        "yearly_seasonality": 2
+      },
+      "diagnostics": {
+        "max_r_hat": 1.0068,
+        "min_ess_bulk": 244.8,
+        "divergences": 7,
+        "verdict": "warning",
+        "notes": [
+          "min ESS (bulk) 245 < 400 \u2014 range tails are noisy; more draws would help.",
+          "7 divergent transition(s) \u2014 geometry is difficult somewhere; estimates may be biased."
+        ]
+      },
+      "result": {
+        "engine": "pymc-marketing",
+        "engine_version": "1.5.0",
+        "config": {
+          "draws": 1000,
+          "tune": 1000,
+          "chains": 4,
+          "target_accept": 0.9,
+          "random_seed": 42,
+          "credible_interval": 0.9,
+          "nuts_sampler": "nutpie",
+          "yearly_seasonality": 2
+        },
+        "outcome_metric": "signups",
+        "week_start": "2024-01-01",
+        "week_end": "2025-12-22",
+        "week_count": 104,
+        "total_outcome": 5506116.0,
+        "baseline": {
+          "estimate_median": 1789562.3,
+          "range_low": -949259.8,
+          "range_high": 3459363.1,
+          "share_of_outcome_median": 0.3250135485703534
+        },
+        "channels": [
+          {
+            "channel": "google_search",
+            "total_spend_usd": 24204543.42,
+            "estimate_median": 1041518.0,
+            "estimate_mean": 1262141.7,
+            "range_low": 193239.2,
+            "range_high": 3189333.0,
+            "share_of_outcome_median": 0.1892,
+            "outcome_per_dollar_median": 0.04303,
+            "cost_per_outcome_median": 23.24,
+            "relative_range_width": 2.877
+          },
+          {
+            "channel": "meta",
+            "total_spend_usd": 29961429.19,
+            "estimate_median": 828658.6,
+            "estimate_mean": 1075508.1,
+            "range_low": 221165.6,
+            "range_high": 2783555.2,
+            "share_of_outcome_median": 0.1505,
+            "outcome_per_dollar_median": 0.02766,
+            "cost_per_outcome_median": 36.16,
+            "relative_range_width": 3.092
+          },
+          {
+            "channel": "podcast",
+            "total_spend_usd": 7715488.27,
+            "estimate_median": 531589.2,
+            "estimate_mean": 546987.8,
+            "range_low": 385524.1,
+            "range_high": 757092.5,
+            "share_of_outcome_median": 0.0965,
+            "outcome_per_dollar_median": 0.0689,
+            "cost_per_outcome_median": 14.51,
+            "relative_range_width": 0.699
+          },
+          {
+            "channel": "email",
+            "total_spend_usd": 2877398.45,
+            "estimate_median": 521011.0,
+            "estimate_mean": 824276.3,
+            "range_low": 39049.2,
+            "range_high": 2888474.2,
+            "share_of_outcome_median": 0.0946,
+            "outcome_per_dollar_median": 0.18107,
+            "cost_per_outcome_median": 5.52,
+            "relative_range_width": 5.469
+          },
+          {
+            "channel": "tiktok",
+            "total_spend_usd": 17337676.29,
+            "estimate_median": 159663.9,
+            "estimate_mean": 194626.5,
+            "range_low": 87812.7,
+            "range_high": 407292.4,
+            "share_of_outcome_median": 0.029,
+            "outcome_per_dollar_median": 0.00921,
+            "cost_per_outcome_median": 108.59,
+            "relative_range_width": 2.001
+          }
+        ],
+        "diagnostics": {
+          "max_r_hat": 1.0068,
+          "min_ess_bulk": 244.8,
+          "divergences": 7,
+          "verdict": "warning",
+          "notes": [
+            "min ESS (bulk) 245 < 400 \u2014 range tails are noisy; more draws would help.",
+            "7 divergent transition(s) \u2014 geometry is difficult somewhere; estimates may be biased."
+          ]
+        },
+        "runtime_seconds": 329.7,
+        "preparation": {
+          "rows_in": 6240,
+          "null_spend_rows_excluded": 0,
+          "null_sales_rows_excluded": 0,
+          "negative_sales_rows_excluded": 0,
+          "negative_spend_rows_excluded": 0,
+          "grain": "national weekly (channel spend summed over states)",
+          "weeks_in_fit": 104,
+          "week_range": [
+            "2024-01-01",
+            "2025-12-22"
+          ],
+          "weeks_dropped_no_outcome": 0,
+          "states_aggregated": 12,
+          "channels_in_fit": [
+            "email",
+            "google_search",
+            "meta",
+            "podcast",
+            "tiktok"
+          ],
+          "channels_dropped_no_spend": [],
+          "absent_channel_week_cells_treated_as_zero_spend": 0,
+          "outcome_metrics_seen": [
+            "signups"
+          ],
+          "rules": "null/negative cells excluded and counted; absent channel-week = $0 spend (cold-start or dropped row \u2014 indistinguishable, counted above); outcome = sum of row sales (observed total)."
+        },
+        "model_notes": [
+          "National weekly fit; geo-level (channel x state) is the next step.",
+          "Geometric adstock (8-week carry-over) + logistic saturation; 2 Fourier yearly-seasonality pairs; linear trend control.",
+          "Regularizing domain priors (intercept Normal(0.5,0.5), saturation beta HalfNormal(0.5) on scaled outcome); no lift-test calibration yet \u2014 ranges are model-only doubt until experiments calibrate them."
+        ]
+      }
+    }
+  ]
+}

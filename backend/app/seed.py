@@ -6,6 +6,14 @@ the sample-company trial workspace and the messy SIMULATED workspace are
 created automatically on startup. The GA4 REAL workspace is NOT seeded —
 it appears only after a real pull, and connector status says so honestly.
 
+Channel Truth demo runs: the free-tier host cannot run MCMC, so the Day 3
+fits for the SAMPLE/SIMULATED workspaces were exported exactly as produced
+to ``app/seed_data/model_runs.json`` and are seeded here with
+``origin='precomputed_demo_seed'`` and their original fit timestamps. The
+API/UI label them as pre-computed demo runs — never a live fit. A seeded
+run is inserted only when the workspace has no model run at all, so a
+newer real fit is never overwritten.
+
 Seeding is idempotent: existing workspaces are left untouched, so restarts
 never duplicate workspaces or rows.
 """
@@ -13,6 +21,7 @@ never duplicate workspaces or rows.
 from __future__ import annotations
 
 import importlib.util
+import json
 import logging
 import os
 import sqlite3
@@ -21,6 +30,8 @@ from datetime import date, datetime, timezone
 from .contract import ContractRow, data_quality_report
 from .db import (
     get_or_create_simulated_workspace,
+    latest_model_run,
+    record_model_run,
     record_pull,
     replace_workspace_rows,
     seed_trial_workspace,
@@ -107,7 +118,54 @@ def seed_simulated_workspace(conn: sqlite3.Connection) -> int | None:
     return workspace_id
 
 
+def _demo_model_runs() -> list[dict]:
+    path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "seed_data", "model_runs.json"
+    )
+    if not os.path.exists(path):
+        logger.warning(
+            "seed_data/model_runs.json not found; Channel Truth demo runs "
+            "not seeded in this deployment."
+        )
+        return []
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("runs", [])
+
+
+def seed_demo_model_runs(conn: sqlite3.Connection) -> None:
+    """Seed pre-computed Day 3 demo fits for SAMPLE/SIMULATED workspaces.
+
+    Matched by workspace kind (ids differ on a fresh DB). Inserted only
+    when the workspace has no model run at all — idempotent on restart and
+    never overwrites a real (newer) fit. Original fitted_at/runtime are
+    preserved so the UI shows when the fit actually happened.
+    """
+    for run in _demo_model_runs():
+        workspace = conn.execute(
+            "SELECT id FROM workspaces WHERE kind = ?", (run["workspace_kind"],)
+        ).fetchone()
+        if workspace is None:
+            continue
+        workspace_id = int(workspace["id"])
+        if latest_model_run(conn, workspace_id) is not None:
+            continue
+        record_model_run(
+            conn,
+            workspace_id,
+            run["fitted_at"],
+            run["result"],
+            origin="precomputed_demo_seed",
+        )
+        logger.info(
+            "Seeded pre-computed demo model run for workspace %s (%s, fitted %s)",
+            workspace_id,
+            run["workspace_kind"],
+            run["fitted_at"],
+        )
+
+
 def seed_all(conn: sqlite3.Connection) -> None:
     """Seed everything a fresh deployment needs. Safe to call on every boot."""
     seed_trial_workspace(conn)
     seed_simulated_workspace(conn)
+    seed_demo_model_runs(conn)

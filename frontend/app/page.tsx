@@ -69,6 +69,7 @@ type ChannelTruth = {
     run_id: number;
     fitted_at: string;
     runtime_seconds: number;
+    origin?: string;
     result: {
       engine: string;
       engine_version: string;
@@ -357,6 +358,15 @@ export default async function WorkspacePage({
               max R-hat {truth.run.result.diagnostics.max_r_hat ?? "—"}, min ESS{" "}
               {truth.run.result.diagnostics.min_ess_bulk ?? "—"}, divergences{" "}
               {truth.run.result.diagnostics.divergences}
+              {truth.run.origin === "precomputed_demo_seed" ? (
+                <>
+                  {" "}
+                  · <strong>pre-computed demo run</strong> — fitted offline on
+                  this sample/simulated data on the date above and seeded for
+                  the public demo (the free-tier host cannot run MCMC); not a
+                  live fit.
+                </>
+              ) : null}
             </p>
             <table>
               <thead>

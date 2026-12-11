@@ -177,15 +177,24 @@ def client():
     os.unlink(path)
 
 
-def test_channel_truth_not_fitted_state(client):
+def test_channel_truth_fresh_deploy_seeded_demo_run(client):
+    """Fresh DB: SAMPLE/SIMULATED Channel Truth serves the pre-computed
+    Day 3 demo run (labelled origin), not 'not_fitted' — the free-tier
+    host cannot run MCMC."""
     c, _ = client
-    wid = c.get("/api/workspaces").json()["workspaces"][0]["id"]
-    r = c.get(f"/api/workspaces/{wid}/channel-truth")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["status"] == "not_fitted"
-    assert body["run"] is None
-    assert "fit_mmm" in body["reason"]
+    workspaces = c.get("/api/workspaces").json()["workspaces"]
+    by_kind = {w["kind"]: w for w in workspaces}
+    for kind in ("trial_sample", "simulated"):
+        r = c.get(f"/api/workspaces/{by_kind[kind]['id']}/channel-truth")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["status"] == "fitted"
+        assert body["run"]["origin"] == "precomputed_demo_seed"
+        assert body["run"]["fitted_at"].startswith("2026-12-11")
+        channels = {ch["channel"]: ch for ch in body["run"]["result"]["channels"]}
+        assert "podcast" in channels and "tiktok" in channels
+        for ch in channels.values():
+            assert ch["range_low"] < ch["estimate_median"] < ch["range_high"]
 
 
 def test_channel_truth_not_fittable_and_fitted_states(client):
