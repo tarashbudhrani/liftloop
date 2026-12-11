@@ -30,11 +30,24 @@ switchable SAMPLE vs REAL workspace dashboard. Later steps (MMM engine,
 watcher, test designer, monitor/calibration, memo copilot) are not built
 yet — the nav shows them as upcoming, not as features.
 
-**Test tooling (Day 3 on hold):** `tools/generate_realistic_data.py`
-generates SIMULATED-REALISTIC messy data with known ground truth (see
-"Try it yourself"), loadable as a third, unmistakably-labelled SIMULATED
+**Test tooling:** `tools/generate_realistic_data.py` generates
+SIMULATED-REALISTIC messy data with known ground truth (see "Try it
+yourself"), loadable as a third, unmistakably-labelled SIMULATED
 workspace (`kind='simulated'`, `is_sample=1`) beside SAMPLE and REAL.
-No MMM/model code is built yet, by instruction.
+
+**Day 3 built and tested:** MMM engine behind our own interface
+(`backend/app/mmm/` — contract rows in, per-channel estimate + 90% doubt
+range + convergence diagnostics out; Meridian can swap in later) with a
+PyMC-Marketing 1.5.0 implementation: national weekly fit, geometric
+adstock + logistic saturation, yearly seasonality, trend control,
+regularizing domain priors. Fitting is a CLI/job action, never an API
+request: `cd backend && .venv/bin/pip install -r requirements-mmm.txt &&
+.venv/bin/python -m app.fit_mmm --workspace 1`. Runs are stored in
+`model_runs`; `GET /api/workspaces/{id}/channel-truth` serves the latest
+run (or honest `not_fitted` / `not_fittable` states — the revenue-only
+GA4 workspace refuses with the reason). The Channel Truth section of
+the dashboard renders estimate + range bars, baseline, diagnostics
+badge, fit timestamp/runtime — all from the API.
 
 ## Architecture
 

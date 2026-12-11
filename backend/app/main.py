@@ -21,8 +21,10 @@ from .connectors.ga4_bigquery import SOURCE_NAME as GA4_SOURCE
 from .connectors.ga4_bigquery import GoogleBigQueryRunner
 from .connectors.registry import list_connector_statuses
 from .contract import data_quality_report
-from .db import connect, fetch_rows, latest_pull, list_workspaces
+from .db import connect, fetch_rows, latest_model_run, latest_pull, list_workspaces
 from .ga4_workspace import load_ga4_workspace
+from .mmm.engine import NotFittableError
+from .mmm.prepare import prepare_national_weekly
 from .seed import seed_all
 
 _conn = None
@@ -66,7 +68,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "incrementality-agent", "day": 2}
+    return {"status": "ok", "service": "incrementality-agent", "day": 3}
 
 
 @app.get("/api/workspaces")
@@ -191,3 +193,39 @@ def ga4_pull() -> dict:
     except (ConnectorDataError, ValueError) as e:
         raise HTTPException(status_code=502, detail=f"GA4 pull failed: {e}") from e
     return result
+
+
+@app.get("/api/workspaces/{workspace_id}/channel-truth")
+def channel_truth(workspace_id: int) -> dict:
+    """Latest stored MMM fit for a workspace (Channel Truth screen).
+
+    Fitting is a CLI/job action (`python -m app.fit_mmm --workspace <id>`);
+    this endpoint never triggers MCMC. States are honest: "fitted" with
+    the stored run, "not_fitted" when fittable but no run exists yet, or
+    "not_fittable" with the reason (e.g. revenue-only workspace).
+    """
+    workspace = _workspace_or_404(workspace_id)
+    run = latest_model_run(get_conn(), workspace_id)
+    if run is not None:
+        return {"workspace": workspace, "status": "fitted", "run": run}
+    rows = fetch_rows(get_conn(), workspace_id, limit=100000)
+    try:
+        prepared = prepare_national_weekly(rows)
+    except NotFittableError as e:
+        return {
+            "workspace": workspace,
+            "status": "not_fittable",
+            "reason": str(e),
+            "run": None,
+        }
+    return {
+        "workspace": workspace,
+        "status": "not_fitted",
+        "reason": (
+            "This workspace is fittable but no MMM run is stored yet. "
+            f"Run: python -m app.fit_mmm --workspace {workspace_id} "
+            f"({prepared.report['weeks_in_fit']} weeks, channels: "
+            f"{', '.join(prepared.channels)})."
+        ),
+        "run": None,
+    }

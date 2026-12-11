@@ -1,0 +1,10 @@
+# MMM engine dependencies (Day 3). Deliberately NOT in requirements.txt:
+# fitting is a CLI/job action (python -m app.fit_mmm), never an API
+# request, so the deployed API (Render free tier) does not install or run
+# MCMC. Install these where fits actually run:
+#   .venv/bin/pip install -r requirements-mmm.txt
+# Measured on the build machine: ~3.5 min install, large dependency tree
+# (PyMC + PyTensor + ArviZ). Pin exact: sampler behaviour must be
+# reproducible across runs.
+pymc-marketing==1.5.0
+nutpie==0.16.11

@@ -43,6 +43,16 @@ CREATE TABLE IF NOT EXISTS sample_ground_truth (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS model_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    engine TEXT NOT NULL,
+    fitted_at TEXT NOT NULL,
+    runtime_seconds REAL NOT NULL,
+    config_json TEXT NOT NULL,
+    diagnostics_json TEXT NOT NULL,
+    result_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS connector_pulls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
@@ -317,4 +327,47 @@ def latest_pull(conn: sqlite3.Connection, workspace_id: int) -> Optional[dict]:
         "pulled_at": row["pulled_at"],
         "stats": json.loads(row["stats_json"]),
         "quality": json.loads(row["quality_json"]),
+    }
+
+
+def record_model_run(
+    conn: sqlite3.Connection,
+    workspace_id: int,
+    fitted_at_iso: str,
+    result: dict,
+) -> int:
+    """Store a completed MMM fit. Fitting is a CLI/job action; the API
+    only ever serves stored runs, so a request never triggers MCMC."""
+    cur = conn.execute(
+        "INSERT INTO model_runs "
+        "(workspace_id, engine, fitted_at, runtime_seconds, config_json, "
+        "diagnostics_json, result_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            workspace_id,
+            result["engine"],
+            fitted_at_iso,
+            result["runtime_seconds"],
+            json.dumps(result["config"]),
+            json.dumps(result["diagnostics"]),
+            json.dumps(result),
+        ),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def latest_model_run(conn: sqlite3.Connection, workspace_id: int) -> Optional[dict]:
+    row = conn.execute(
+        "SELECT * FROM model_runs WHERE workspace_id = ? ORDER BY id DESC LIMIT 1",
+        (workspace_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "run_id": row["id"],
+        "workspace_id": row["workspace_id"],
+        "engine": row["engine"],
+        "fitted_at": row["fitted_at"],
+        "runtime_seconds": row["runtime_seconds"],
+        "result": json.loads(row["result_json"]),
     }

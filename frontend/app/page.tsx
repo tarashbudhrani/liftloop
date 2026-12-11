@@ -51,6 +51,52 @@ type Summary = {
   } | null;
 };
 
+type ChannelEstimate = {
+  channel: string;
+  total_spend_usd: number;
+  estimate_median: number;
+  range_low: number;
+  range_high: number;
+  share_of_outcome_median: number;
+  cost_per_outcome_median: number | null;
+  relative_range_width: number | null;
+};
+
+type ChannelTruth = {
+  status: "fitted" | "not_fitted" | "not_fittable";
+  reason?: string;
+  run: {
+    run_id: number;
+    fitted_at: string;
+    runtime_seconds: number;
+    result: {
+      engine: string;
+      engine_version: string;
+      outcome_metric: string;
+      week_start: string;
+      week_end: string;
+      week_count: number;
+      total_outcome: number;
+      baseline: {
+        estimate_median: number;
+        range_low: number;
+        range_high: number;
+        share_of_outcome_median: number | null;
+      };
+      channels: ChannelEstimate[];
+      diagnostics: {
+        max_r_hat: number | null;
+        min_ess_bulk: number | null;
+        divergences: number;
+        verdict: string;
+        notes: string[];
+      };
+      preparation: Record<string, unknown>;
+      model_notes: string[];
+    };
+  } | null;
+};
+
 type Connector = {
   id: string;
   name: string;
@@ -82,6 +128,34 @@ const STATUS_LABEL: Record<string, string> = {
   pending_developer_token: "Pending developer token",
 };
 
+function RangeBar({
+  low,
+  median,
+  high,
+  max,
+}: {
+  low: number;
+  median: number;
+  high: number;
+  max: number;
+}) {
+  const pct = (v: number) =>
+    `${Math.min(100, Math.max(0, (v / Math.max(max, 1)) * 100))}%`;
+  return (
+    <div
+      className="range-bar"
+      role="img"
+      aria-label={`90% range ${Math.round(low)} to ${Math.round(high)}, median ${Math.round(median)}`}
+    >
+      <div
+        className="range-fill"
+        style={{ left: pct(low), width: `calc(${pct(high)} - ${pct(low)})` }}
+      />
+      <div className="range-median" style={{ left: pct(median) }} />
+    </div>
+  );
+}
+
 function issueCounts(issues: Issue[]): [string, number][] {
   const counts = new Map<string, number>();
   for (const i of issues) counts.set(i.code, (counts.get(i.code) ?? 0) + 1);
@@ -97,6 +171,7 @@ export default async function WorkspacePage({
   let workspaces: Workspace[];
   let summary: Summary;
   let connectors: Connector[] = [];
+  let truth: ChannelTruth | null = null;
   try {
     workspaces = (await fetchJson<{ workspaces: Workspace[] }>("/api/workspaces")).workspaces;
     const requested = workspaces.find((w) => String(w.id) === workspaceParam);
@@ -107,6 +182,9 @@ export default async function WorkspacePage({
     connectors = (await fetchJson<{ connectors: Connector[] }>("/api/connectors").catch(
       () => ({ connectors: [] as Connector[] })
     )).connectors;
+    truth = await fetchJson<ChannelTruth>(
+      `/api/workspaces/${active.id}/channel-truth`
+    ).catch(() => null);
   } catch (e) {
     return (
       <div className="error-box">
@@ -248,11 +326,117 @@ export default async function WorkspacePage({
           </tbody>
         </table>
         <p className="muted small">
-          Raw totals from the contract table — not yet causal effects. The
-          Bayesian MMM (Day 3–5) separates each channel&apos;s true
+          Raw totals from the contract table — not causal effects. Channel
+          Truth below is the Bayesian MMM separating each channel&apos;s
           contribution, with its doubt range. A dash means the source does
           not carry that measure; it is never shown as a fake zero.
         </p>
+      </section>
+
+      <section className="card">
+        <h2 id="channel-truth">Channel Truth — Bayesian MMM</h2>
+        {!truth || truth.status !== "fitted" || !truth.run ? (
+          <p className="muted">
+            {truth?.status === "not_fittable"
+              ? `Not fittable: ${truth.reason}`
+              : truth?.reason ??
+                "No MMM run stored for this workspace yet. Fitting is a job, not a page load — run python -m app.fit_mmm for this workspace."}
+          </p>
+        ) : (
+          <>
+            <p className="muted small">
+              {truth.run.result.engine} {truth.run.result.engine_version} ·{" "}
+              {truth.run.result.week_count} weeks ({truth.run.result.week_start} →{" "}
+              {truth.run.result.week_end}) · fitted {truth.run.fitted_at} in{" "}
+              {Math.round(truth.run.runtime_seconds)}s ·{" "}
+              <span
+                className={`badge badge-${truth.run.result.diagnostics.verdict}`}
+              >
+                {truth.run.result.diagnostics.verdict}
+              </span>{" "}
+              max R-hat {truth.run.result.diagnostics.max_r_hat ?? "—"}, min ESS{" "}
+              {truth.run.result.diagnostics.min_ess_bulk ?? "—"}, divergences{" "}
+              {truth.run.result.diagnostics.divergences}
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Spend</th>
+                  <th>
+                    Incremental {truth.run.result.outcome_metric} (median, 90%
+                    range)
+                  </th>
+                  <th>Doubt range</th>
+                  <th>Share</th>
+                  <th>Cost / outcome</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Baseline (would happen anyway)</td>
+                  <td>—</td>
+                  <td>
+                    {num(truth.run.result.baseline.estimate_median)} [
+                    {num(truth.run.result.baseline.range_low)} ..{" "}
+                    {num(truth.run.result.baseline.range_high)}]
+                  </td>
+                  <td>
+                    <RangeBar
+                      low={truth.run.result.baseline.range_low}
+                      median={truth.run.result.baseline.estimate_median}
+                      high={truth.run.result.baseline.range_high}
+                      max={truth.run.result.total_outcome}
+                    />
+                  </td>
+                  <td>
+                    {truth.run.result.baseline.share_of_outcome_median !== null
+                      ? `${Math.round(truth.run.result.baseline.share_of_outcome_median * 100)}%`
+                      : "—"}
+                  </td>
+                  <td>—</td>
+                </tr>
+                {truth.run.result.channels.map((c) => (
+                  <tr key={c.channel}>
+                    <td>{c.channel}</td>
+                    <td>{usd(c.total_spend_usd)}</td>
+                    <td>
+                      {num(c.estimate_median)} [{num(c.range_low)} ..{" "}
+                      {num(c.range_high)}]
+                    </td>
+                    <td>
+                      <RangeBar
+                        low={c.range_low}
+                        median={c.estimate_median}
+                        high={c.range_high}
+                        max={truth.run!.result.total_outcome}
+                      />
+                    </td>
+                    <td>{Math.round(c.share_of_outcome_median * 100)}%</td>
+                    <td>
+                      {c.cost_per_outcome_median !== null
+                        ? usd(c.cost_per_outcome_median)
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="muted small">
+              Estimates are removal effects with 90% credible ranges — the
+              range is the doubt, printed openly. Wide relative range = the
+              model is unsure; that is what incrementality tests are for.
+            </p>
+            <ul className="muted small">
+              {truth.run.result.diagnostics.notes.map((n, i) => (
+                <li key={`d${i}`}>{n}</li>
+              ))}
+              {truth.run.result.model_notes.map((n, i) => (
+                <li key={`m${i}`}>{n}</li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
 
       <section className="card">

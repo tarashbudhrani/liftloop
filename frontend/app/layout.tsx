@@ -16,9 +16,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="brand">Always-On Incrementality Agent</div>
           <nav className="nav">
             <span className="nav-active">Workspaces</span>
-            <span className="nav-soon" title="Coming in later build steps">
+            <a href="#channel-truth" style={{ color: "inherit", textDecoration: "none" }}>
               Channel Truth
-            </span>
+            </a>
             <span className="nav-soon" title="Coming in later build steps">
               Test Proposals
             </span>
