@@ -21,14 +21,9 @@ from .connectors.ga4_bigquery import SOURCE_NAME as GA4_SOURCE
 from .connectors.ga4_bigquery import GoogleBigQueryRunner
 from .connectors.registry import list_connector_statuses
 from .contract import data_quality_report
-from .db import (
-    connect,
-    fetch_rows,
-    latest_pull,
-    list_workspaces,
-    seed_trial_workspace,
-)
+from .db import connect, fetch_rows, latest_pull, list_workspaces
 from .ga4_workspace import load_ga4_workspace
+from .seed import seed_all
 
 _conn = None
 
@@ -37,7 +32,10 @@ def get_conn():
     global _conn
     if _conn is None:
         _conn = connect(settings.database_path)
-        seed_trial_workspace(_conn)
+        # Fresh deploy (empty/ephemeral DB): SAMPLE + SIMULATED workspaces
+        # auto-seed so the demo works immediately. Idempotent on restart.
+        # GA4 REAL workspace appears only after a real pull.
+        seed_all(_conn)
     return _conn
 
 
@@ -60,7 +58,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=list(settings.cors_origins),
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )

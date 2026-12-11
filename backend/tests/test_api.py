@@ -36,7 +36,9 @@ def test_trial_workspace_listed_and_labelled_sample(client):
     r = client.get("/api/workspaces")
     assert r.status_code == 200
     workspaces = r.json()["workspaces"]
-    assert len(workspaces) == 1
+    # Fresh deploy auto-seeds SAMPLE + SIMULATED (app/seed.py); the GA4
+    # REAL workspace appears only after a real pull, never faked.
+    assert [w["kind"] for w in workspaces] == ["trial_sample", "simulated"]
     w = workspaces[0]
     assert w["kind"] == "trial_sample"
     assert w["is_sample"] is True

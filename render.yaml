@@ -1,0 +1,38 @@
+# LiftLoop backend on Render (free tier) — Blueprint deploy.
+#
+# Why a Blueprint instead of a Dockerfile: the backend is a plain Python
+# FastAPI app with pip-installable deps; Render's native Python runtime
+# builds it faster and with less to maintain than a hand-written image.
+# Deploying from the repo root (not backend/) keeps tools/ available, which
+# the startup seeding uses to create the SIMULATED workspace on a fresh DB.
+#
+# Tarash: Render dashboard -> New -> Blueprint -> select this repo.
+# Full click-by-click guide: DEPLOY.md
+services:
+  - type: web
+    name: liftloop-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      # SQLite on Render free tier is ephemeral: it resets on redeploy and
+      # after spin-down restarts. That is fine for the demo — SAMPLE and
+      # SIMULATED workspaces auto-seed on startup (app/seed.py). The GA4
+      # REAL workspace only exists after a live pull and does not persist.
+      - key: AGENT_DB_PATH
+        value: /tmp/liftloop-agent.db
+      # Optional. Set to the Vercel frontend URL if browser-side API calls
+      # are ever added; the current frontend fetches server-side.
+      - key: CORS_ORIGINS
+        sync: false
+      # Optional, only for the GA4 live pull (see DEPLOY.md section F).
+      # The app runs fine without them; GA4 status then honestly reports
+      # "pending credentials".
+      - key: GOOGLE_CLOUD_PROJECT
+        sync: false
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        sync: false

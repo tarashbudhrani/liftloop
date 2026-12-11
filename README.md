@@ -89,6 +89,12 @@ loudly, never silently. Sample and real rows can never share a workspace
   replaced by the customer's own connected accounts — same screens, same
   model, only the source changes.
 
+## Deploy it (public link)
+
+GitHub + Render free tier (backend, `render.yaml`) + Vercel Hobby (frontend,
+root directory `frontend/`, `AGENT_API_URL` env var). Click-by-click guide,
+verify checklist, and honest free-tier limits: **[DEPLOY.md](DEPLOY.md)**.
+
 ## Try it yourself
 
 You need Python 3.12+ and Node 18+. Clone/copy this repo to your machine

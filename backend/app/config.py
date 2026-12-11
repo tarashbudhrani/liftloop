@@ -40,6 +40,15 @@ class Settings:
     google_ads_login_customer_id: str | None = (
         os.environ.get("GOOGLE_ADS_LOGIN_CUSTOMER_ID") or None
     )
+    # CORS: the Next.js frontend fetches this API server-side, so CORS is
+    # not on the production path. It exists for direct browser calls (e.g.
+    # API docs / local dev). Comma-separated origins; set CORS_ORIGINS to
+    # the Vercel URL in production if browser calls are ever added.
+    cors_origins: tuple[str, ...] = tuple(
+        o.strip()
+        for o in os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(",")
+        if o.strip()
+    )
 
 
 settings = Settings()
