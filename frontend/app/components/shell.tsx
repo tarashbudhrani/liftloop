@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AuthGate, SidebarAuth } from "./auth";
 import {
   workspaceBadge,
   workspaceDisplayName,
@@ -71,6 +72,12 @@ export const NAV = [
     href: "/connections",
     icon: icon(<><path d="M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 0 10h-2" /><path d="M8 12h8" /></>),
   },
+  {
+    key: "team",
+    label: "Team",
+    href: "/team",
+    icon: icon(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5" /><path d="M16 5.5a3.5 3.5 0 0 1 0 6.2M18.5 15.4c1.6.7 2.7 2.2 3.1 4.6" /></>),
+  },
 ];
 
 export function Shell({
@@ -87,6 +94,7 @@ export function Shell({
   const badge = workspaceBadge(active);
   const activePath = NAV.find((n) => n.key === activeNav)?.href ?? "/";
   return (
+    <AuthGate>
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
@@ -168,6 +176,7 @@ export function Shell({
         </nav>
 
         <div className="sidebar-foot">
+          <SidebarAuth />
           <strong>Bayesian MMM + geo tests</strong>
           <br />
           Human approval at every gate.
@@ -177,6 +186,7 @@ export function Shell({
         <div className="page">{children}</div>
       </main>
     </div>
+    </AuthGate>
   );
 }
 

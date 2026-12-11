@@ -327,3 +327,40 @@ details.provider-details summary:hover { color: var(--ink); }
   .table-scroll { overflow-x: auto; }
 }
 .table-scroll { overflow-x: auto; }
+
+/* Phase 1 auth: login, invite acceptance, team, sidebar user */
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg, #f6f7f9); }
+.auth-card { width: 100%; max-width: 420px; background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 18px; padding: 34px 32px; box-shadow: var(--shadow); }
+.auth-brand { margin-bottom: 22px; }
+.brand-name.dark { color: var(--ink); }
+.brand-tag.dark { color: var(--muted); }
+.auth-title { font-size: 22px; font-weight: 700; margin: 0 0 6px; }
+.auth-sub { color: var(--muted); font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
+.auth-google { width: 100%; justify-content: center; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12.5px; margin: 18px 0; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.auth-form { display: grid; gap: 14px; }
+.auth-form label { display: grid; gap: 6px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.auth-form input, .team-invite input, .team-invite select, .team-select {
+  font: inherit; font-size: 14.5px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border-strong, var(--border)); background: var(--surface, #fff); color: var(--ink);
+}
+.auth-form input:focus, .team-invite input:focus, .team-invite select:focus, .team-select:focus {
+  outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent;
+}
+.auth-form .btn { justify-content: center; }
+.auth-error { background: var(--red-bg); color: var(--red); border: 1px solid #fecdca; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin-top: 12px; }
+.auth-ok { background: var(--green-bg); color: var(--green); border-color: #abefc6; }
+.auth-setup { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 16px; font-size: 14px; line-height: 1.55; }
+.auth-setup p { color: var(--muted); margin: 8px 0 14px; }
+.auth-setup code { font-size: 12.5px; background: var(--surface, #fff); padding: 1px 5px; border-radius: 5px; border: 1px solid var(--border); }
+.sidebar-auth { display: grid; gap: 7px; margin-bottom: 14px; }
+.sidebar-auth-email { color: var(--sidebar-ink); font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.sidebar-auth-company { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sidebar-auth-link { background: none; border: none; padding: 0; text-align: left; color: var(--sidebar-muted); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: none; }
+.sidebar-auth-link:hover { color: var(--sidebar-ink); }
+.team-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+.team-table th { text-align: left; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.team-table td { padding: 10px; border-bottom: 1px solid var(--border); }
+.team-invite { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.team-invite input { flex: 1 1 240px; }

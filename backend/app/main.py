@@ -12,10 +12,12 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
 
+from . import auth as auth_flow
 from .config import settings
 from .connectors import oauth as oauth_flow
 from .connectors.errors import ConnectorDataError, ConnectorNotConfigured
@@ -305,3 +307,101 @@ def channel_truth(workspace_id: int) -> dict:
         ),
         "run": None,
     }
+
+
+# ------------------------------------------------------------- Phase 1 auth
+# Supabase-backed companies/memberships/invites. Scope note: the demo
+# workspace endpoints above stay public in Phase 1 (they serve labelled
+# SAMPLE/SIMULATED data and the existing screens must not break).
+# Company data endpoints (/api/me, members, invite) are fully scoped:
+# verified JWT + membership + role checks on every call. Phase 2 ties
+# each company's real dataset to its membership scope.
+
+
+def _setup_required_response(missing: list[str]) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "status": "setup_required",
+            "missing_env": missing,
+            "detail": (
+                "Supabase auth is not configured on this deployment. "
+                f"Set {', '.join(missing)} to enable sign-in and invites. "
+                "See DEPLOY.md section G."
+            ),
+        },
+    )
+
+
+@app.get("/api/auth/status")
+def auth_status() -> dict:
+    missing = auth_flow.missing_env(settings)
+    return {"configured": not missing, "missing_env": missing}
+
+
+def current_user(authorization: Optional[str] = Header(default=None)):
+    """FastAPI dependency: verified Supabase user or honest failure."""
+    missing = auth_flow.missing_env(settings)
+    if missing:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "setup_required",
+                "missing_env": missing,
+                "detail": "Supabase auth is not configured. See DEPLOY.md section G.",
+            },
+        )
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token.")
+    try:
+        return auth_flow.verify_token(settings, authorization.split(" ", 1)[1].strip())
+    except auth_flow.AuthError as e:
+        raise HTTPException(status_code=401, detail=str(e)) from e
+
+
+@app.get("/api/me")
+def me(user=Depends(current_user)) -> dict:
+    """Signed-in user + their company memberships (invites auto-link)."""
+    try:
+        return auth_flow.me_payload(settings, user)
+    except auth_flow.SupabaseUpstreamError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+@app.get("/api/companies/{company_id}/members")
+def company_members(company_id: str, user=Depends(current_user)) -> dict:
+    try:
+        return {"members": auth_flow.list_members(settings, user, company_id)}
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except auth_flow.SupabaseUpstreamError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+class InviteRequest(BaseModel):
+    email: str
+    role: str = "analyst"
+
+
+@app.post("/api/companies/{company_id}/invite")
+def company_invite(
+    company_id: str, body: InviteRequest, user=Depends(current_user)
+) -> dict:
+    """Invite a real person by email (growth_leader/admin only).
+
+    Sends the Supabase Auth invite email and records the membership.
+    Unconfigured deployments get 503 setup_required from current_user —
+    never a fake 'invited' success.
+    """
+    try:
+        return auth_flow.invite_member(
+            settings, user, company_id, body.email, body.role
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except auth_flow.SupabaseUpstreamError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e

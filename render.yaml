@@ -48,3 +48,11 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
+      # Supabase auth (Phase 1). Service-role key is a SECRET: set it in
+      # the Render dashboard only, never commit it. See DEPLOY.md G.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_JWT_SECRET
+        sync: false

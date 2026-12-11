@@ -59,6 +59,19 @@ class Settings:
     )
     # Where the OAuth callback sends the browser afterwards (the frontend).
     frontend_url: str = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+    # Supabase auth (Phase 1: companies + memberships + invite-by-email).
+    # SUPABASE_URL is the project URL (https://<ref>.supabase.co).
+    # SUPABASE_SERVICE_ROLE_KEY is a SECRET, server-only: it bypasses RLS
+    # and sends invite emails via the Auth Admin API. Never expose it to
+    # the frontend (the browser uses the publishable anon key instead).
+    # SUPABASE_JWT_SECRET is only for legacy HS256 projects; newer
+    # projects verify via JWKS and leave it unset. Without URL + service
+    # key, auth endpoints return honest 503 setup_required.
+    supabase_url: str | None = os.environ.get("SUPABASE_URL") or None
+    supabase_service_role_key: str | None = (
+        os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or None
+    )
+    supabase_jwt_secret: str | None = os.environ.get("SUPABASE_JWT_SECRET") or None
     # CORS: the Next.js frontend fetches this API server-side, so CORS is
     # not on the production path. It exists for direct browser calls (e.g.
     # API docs / local dev). Comma-separated origins; set CORS_ORIGINS to

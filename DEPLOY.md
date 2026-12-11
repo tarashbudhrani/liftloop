@@ -135,7 +135,69 @@ publicly:
    or restart (ephemeral disk) and the pull must be re-run. Fine for a demo;
    not a production data store.
 
-## G. Costs
+
+## G. Phase 1 auth: Supabase (companies, logins, invite-by-email)
+
+Until you do this, LiftLoop runs as a public demo and the login page
+says auth is not configured — nothing is faked. ~10 minutes, free tier.
+
+1. **Create the project:** [supabase.com](https://supabase.com) -> sign
+   in with GitHub -> **New project** (name: `liftloop`, any region,
+   save the database password somewhere safe). Wait for provisioning.
+2. **Create the tables:** left sidebar **SQL Editor** -> **New query**
+   -> paste the whole of `supabase/migrations/0001_init.sql` from this
+   repo -> **Run**. This creates `companies` (Favorita, Walmart,
+   Rossmann seeded), `memberships`, and Row Level Security so each
+   person only sees their own company.
+3. **Get the keys:** **Project Settings -> API**. You need three values:
+   the **Project URL**, the **anon / publishable key** (safe for the
+   browser), and the **service_role key** (SECRET — backend only,
+   never in the frontend, never committed).
+4. **Auth redirect URLs:** **Authentication -> URL Configuration**:
+   set **Site URL** to your Vercel URL
+   (`https://liftloop-one.vercel.app`) and add redirect URLs
+   `https://liftloop-one.vercel.app/auth/callback` and
+   `http://localhost:3000/auth/callback`. Invite emails and Google
+   sign-in land on `/auth/callback`, where invitees set a password.
+5. **Backend env (Render):** service -> **Environment** -> add
+   `SUPABASE_URL` (project URL), `SUPABASE_SERVICE_ROLE_KEY` (secret),
+   and add your Vercel URL to `CORS_ORIGINS` (the Team screen calls
+   the API from the browser). `SUPABASE_JWT_SECRET` only if your
+   project uses legacy HS256 signing (Authentication -> JWT settings);
+   new projects verify via JWKS, leave it unset. Redeploy.
+6. **Frontend env (Vercel):** Project -> Settings -> Environment
+   Variables -> add `NEXT_PUBLIC_SUPABASE_URL`,
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and
+   `NEXT_PUBLIC_AGENT_API_URL=https://liftloop-backend.onrender.com`.
+   Redeploy.
+7. **First growth leader:** there is no public sign-up by design.
+   Bootstrap yourself: Supabase **Authentication -> Users -> Add user**
+   (your email + password), then in **SQL Editor** link yourself to a
+   company (repeat per company you lead):
+
+   ```sql
+   insert into public.memberships (company_id, user_id, invited_email, role, status)
+   select id, (select id from auth.users where email = 'you@example.com'),
+          'you@example.com', 'growth_leader', 'active'
+   from public.companies where slug = 'favorita';
+   ```
+
+   Then sign in at `/login` and invite real people from the **Team**
+   screen — they get a real email, set a password, and see only their
+   company.
+8. **Google sign-in (optional):** Supabase **Authentication ->
+   Providers -> Google** needs a Google OAuth client (Google Cloud
+   Console -> APIs & Services -> Credentials) with the Supabase
+   callback URL shown on that screen. Until enabled, the
+   "Continue with Google" button returns Supabase's provider error;
+   email/password works regardless.
+
+Free-tier notes: Supabase free projects pause after ~1 week of
+inactivity (one click to restore) and invite emails use Supabase's
+shared sender with low rate limits — fine for demo/pitch, custom SMTP
+later.
+
+## H. Costs
 
 $0/month on GitHub + Render free + Vercel Hobby for this workload. The only
 paid triggers would be choosing Render's always-on instance (removes cold
