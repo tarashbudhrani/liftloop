@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { fetchWithColdStartRetry } from "./retry-fetch";
 
 /**
  * Browser Supabase client. Uses only the publishable anon key — the
@@ -41,7 +42,9 @@ export type Me = {
 
 export async function fetchMe(accessToken: string): Promise<Me | null> {
   try {
-    const r = await fetch(`${browserApiUrl}/api/me`, {
+    // Cold-start tolerant: a sleeping free-tier backend must not
+    // read as "signed out / no companies" on first load.
+    const r = await fetchWithColdStartRetry(`${browserApiUrl}/api/me`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!r.ok) return null;

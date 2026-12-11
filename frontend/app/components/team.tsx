@@ -8,6 +8,7 @@ import {
   supabaseConfigured,
   type Me,
 } from "../lib/supabase";
+import { fetchWithColdStartRetry } from "../lib/retry-fetch";
 
 type Member = {
   id: string;
@@ -35,9 +36,10 @@ export function TeamPanel() {
   const [loaded, setLoaded] = useState(false);
 
   const loadMembers = useCallback(async (tok: string, cid: string) => {
-    const r = await fetch(`${browserApiUrl}/api/companies/${cid}/members`, {
-      headers: { Authorization: `Bearer ${tok}` },
-    });
+    const r = await fetchWithColdStartRetry(
+      `${browserApiUrl}/api/companies/${cid}/members`,
+      { headers: { Authorization: `Bearer ${tok}` } }
+    );
     if (r.ok) setMembers((await r.json()).members ?? []);
   }, []);
 

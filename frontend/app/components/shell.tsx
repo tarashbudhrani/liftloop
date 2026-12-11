@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AuthGate, SidebarAuth } from "./auth";
+import { ReloadButton } from "./reload-button";
 import {
   workspaceBadge,
   workspaceDisplayName,
@@ -230,9 +231,13 @@ export function ApiError() {
             </div>
             <h2>LiftLoop can’t reach its API</h2>
             <p>
-              The dashboard only renders live data from the backend. Check the
-              API is running, then reload.
+              We waited and retried while the measurement engine woke up, but
+              the backend still isn’t answering. It may need another moment —
+              reload to try again.
             </p>
+            <div className="empty-actions">
+              <ReloadButton />
+            </div>
           </div>
         </div>
       </main>

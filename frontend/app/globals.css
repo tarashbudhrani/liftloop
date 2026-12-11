@@ -289,6 +289,20 @@ details.provider-details summary:hover { color: var(--ink); }
 }
 .empty h2 { font-size: 18px; font-weight: 700; }
 .empty p { color: var(--muted); max-width: 440px; margin: 8px auto 0; }
+.empty-actions { margin-top: 20px; display: flex; justify-content: center; }
+.waking {
+  display: flex; gap: 14px; align-items: center;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px 18px; margin-bottom: 26px;
+}
+.waking-spinner {
+  flex: none; width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid var(--accent-soft); border-top-color: var(--accent);
+  animation: waking-spin 0.9s linear infinite;
+}
+@keyframes waking-spin { to { transform: rotate(360deg); } }
+.waking-title { font-weight: 700; font-size: 15px; }
+.waking-sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
 .notice {
   display: flex; gap: 10px; align-items: flex-start;
   border-radius: 12px; padding: 13px 16px; margin-bottom: 18px; font-size: 14px;

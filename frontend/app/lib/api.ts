@@ -3,7 +3,16 @@
  * these endpoints — nothing is hardcoded.
  */
 
+import { fetchWithColdStartRetry } from "./retry-fetch";
+
 export const API_URL = process.env.AGENT_API_URL ?? "http://localhost:8000";
+
+/**
+ * Overall cold-start budget for one API call. The free-tier backend
+ * sleeps after ~15 idle minutes and takes ~50s to wake; 90s covers
+ * the wake plus retries. Override with AGENT_API_DEADLINE_MS.
+ */
+const API_DEADLINE_MS = Number(process.env.AGENT_API_DEADLINE_MS) || 90_000;
 
 export type Workspace = {
   id: number;
@@ -129,10 +138,14 @@ export async function fetchJson<T>(path: string): Promise<T> {
   } catch {
     token = undefined;
   }
-  const res = await fetch(`${API_URL}${path}`, {
-    cache: "no-store",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  });
+  const res = await fetchWithColdStartRetry(
+    `${API_URL}${path}`,
+    {
+      cache: "no-store",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    },
+    { deadlineMs: API_DEADLINE_MS }
+  );
   if (!res.ok) throw new Error(`API ${path} returned ${res.status}`);
   return (await res.json()) as T;
 }
