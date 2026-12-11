@@ -144,13 +144,21 @@ export default async function WorkspacePage({
           >
             {w.name}{" "}
             <span className={w.is_sample ? "badge badge-sample" : "badge badge-real"}>
-              {w.is_sample ? "SAMPLE" : "REAL"}
+              {w.kind === "simulated" ? "SIMULATED" : w.is_sample ? "SAMPLE" : "REAL"}
             </span>
           </a>
         ))}
       </nav>
 
-      {workspace.is_sample ? (
+      {workspace.kind === "simulated" ? (
+        <div className="sample-banner" role="note">
+          <strong>SIMULATED DATA — realistic messy test data, not a real
+          company.</strong> {workspace.source_label}. Generated with known
+          ground truth (kept outside the app) so system behaviour can be
+          tested against realistic mess: missing weeks, nulls, refunds,
+          collinear channels, inflated platform claims.
+        </div>
+      ) : workspace.is_sample ? (
         <div className="sample-banner" role="note">
           <strong>SAMPLE DATA — trial workspace.</strong> {workspace.source_label}.
           Connect real ad accounts + sales data to switch to live numbers; the

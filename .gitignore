@@ -14,3 +14,6 @@ node_modules/
 *service-account*.json
 credentials*.json
 *.pem
+
+# generated test data (regenerate with tools/generate_realistic_data.py)
+tools/output/

@@ -22,7 +22,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS workspaces (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('trial_sample', 'connected')),
+    kind TEXT NOT NULL CHECK (kind IN ('trial_sample', 'connected', 'simulated')),
     source_label TEXT NOT NULL,
     is_sample INTEGER NOT NULL DEFAULT 0
 );
@@ -55,11 +55,32 @@ CREATE TABLE IF NOT EXISTS connector_pulls (
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
-    """Day 2: sales becomes nullable (spend-only connectors).
+    """In-place migrations for older databases. Data is preserved.
 
-    Day 1 databases created contract_rows.sales as NOT NULL; rebuild the
-    table in place if so. Data is preserved.
+    Day 2: contract_rows.sales becomes nullable (spend-only connectors).
+    Test tooling: workspaces.kind gains 'simulated' (realistic messy test
+    data, is_sample=1, labelled SIMULATED — never presented as real).
     """
+    ws_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='workspaces'"
+    ).fetchone()
+    if ws_sql is not None and "'simulated'" not in ws_sql["sql"]:
+        conn.executescript(
+            """
+            CREATE TABLE workspaces_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (
+                    kind IN ('trial_sample', 'connected', 'simulated')),
+                source_label TEXT NOT NULL,
+                is_sample INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO workspaces_new SELECT * FROM workspaces;
+            DROP TABLE workspaces;
+            ALTER TABLE workspaces_new RENAME TO workspaces;
+            """
+        )
+        conn.commit()
     cols = conn.execute("PRAGMA table_info(contract_rows)").fetchall()
     sales_col = next((c for c in cols if c["name"] == "sales"), None)
     if sales_col is not None and sales_col["notnull"]:
@@ -213,6 +234,28 @@ def get_or_create_connected_workspace(
     cur = conn.execute(
         "INSERT INTO workspaces (name, kind, source_label, is_sample) "
         "VALUES (?, 'connected', ?, 0)",
+        (name, source_label),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def get_or_create_simulated_workspace(
+    conn: sqlite3.Connection, name: str, source_label: str
+) -> int:
+    """Simulated (messy test-data) workspace by name; is_sample always 1.
+
+    Simulated rows are labelled SIMULATED everywhere and, being is_sample,
+    can never mix with real connected rows (replace_workspace_rows enforces).
+    """
+    existing = conn.execute(
+        "SELECT id FROM workspaces WHERE kind = 'simulated' AND name = ?", (name,)
+    ).fetchone()
+    if existing:
+        return int(existing["id"])
+    cur = conn.execute(
+        "INSERT INTO workspaces (name, kind, source_label, is_sample) "
+        "VALUES (?, 'simulated', ?, 1)",
         (name, source_label),
     )
     conn.commit()

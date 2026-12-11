@@ -30,6 +30,12 @@ switchable SAMPLE vs REAL workspace dashboard. Later steps (MMM engine,
 watcher, test designer, monitor/calibration, memo copilot) are not built
 yet — the nav shows them as upcoming, not as features.
 
+**Test tooling (Day 3 on hold):** `tools/generate_realistic_data.py`
+generates SIMULATED-REALISTIC messy data with known ground truth (see
+"Try it yourself"), loadable as a third, unmistakably-labelled SIMULATED
+workspace (`kind='simulated'`, `is_sample=1`) beside SAMPLE and REAL.
+No MMM/model code is built yet, by instruction.
+
 ## Architecture
 
 ```
@@ -83,19 +89,81 @@ loudly, never silently. Sample and real rows can never share a workspace
   replaced by the customer's own connected accounts — same screens, same
   model, only the source changes.
 
-## Run it
+## Try it yourself
+
+You need Python 3.12+ and Node 18+. Clone/copy this repo to your machine
+(the servers run wherever you start them; there is no hosted URL yet),
+then from the repo root:
 
 ```bash
-# Backend
+# Terminal 1 — backend API (http://localhost:8000, docs at /docs)
 cd backend
-python3 -m venv ../.venv && ../.venv/bin/pip install -r requirements-dev.txt
-../.venv/bin/uvicorn app.main:app --port 8000
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/uvicorn app.main:app --port 8000
 
-# Frontend (separate terminal)
+# Terminal 2 — frontend dashboard (http://localhost:3000)
 cd frontend
 npm install
-AGENT_API_URL=http://localhost:8000 npm run dev   # http://localhost:3000
+AGENT_API_URL=http://localhost:8000 npm run dev
 ```
+
+Open http://localhost:3000. What you should see:
+
+- **Workspace tabs** at the top, each badged by data honesty:
+  `Sample Company (trial)` **SAMPLE**, `GA4 Merchandise Store (connected)`
+  **REAL** (only if a live pull has been run into this DB — on a fresh
+  clone you will see SAMPLE first, and REAL appears after the GA4 pull
+  below), and `Realistic Sim Co (SIMULATED)` **SIMULATED** after you run
+  the generator with `--load-workspace` (below).
+- Per workspace: a banner stating exactly what the data is, KPI tiles
+  (total spend / total outcome / weeks × states / validation status —
+  null measures show "—", never a fake zero), totals by channel computed
+  from the database, a data-quality section (validation errors/warnings
+  counted by code), and the **Connect your accounts** section showing
+  each connector's honest status and next step.
+- Try the SIMULATED tab: validation shows **Errors** (negative refund
+  rows) and missing-week warnings — that is the point of the messy data.
+  Compare with the SAMPLE tab (clean, valid) and REAL tab (revenue only,
+  no spend, global-region warnings).
+- API directly: `curl localhost:8000/health`,
+  `curl localhost:8000/api/workspaces`,
+  `curl localhost:8000/api/workspaces/1/summary`,
+  `curl localhost:8000/api/connectors`.
+
+### Generate realistic messy test data
+
+`tools/generate_realistic_data.py` (pure stdlib) generates
+**SIMULATED-REALISTIC** data — simulated, never real — from a known
+ground-truth recipe (baseline + trend + holiday seasonality, per-channel
+adstock/saturation, weak TikTok, strong delayed podcast with a 4-week
+pause, affiliate cold-start at week 60, Meta/Google collinear spend,
+viral outlier week, competitor dip), then corrupts it like real client
+data: missing weeks, duplicates, null cells, negative refunds,
+channel/state name variants, inconsistent date formats (including
+week-ending Sundays), and platform-claimed conversions inflated 1.5–3×
+in a `..._claimed_not_truth` column. Ground truth goes to a separate
+JSON, never into the data files.
+
+```bash
+# From repo root. Default: seed 7, 104 weeks, messiness 2 (realistic),
+# writes raw + clean CSVs + ground truth to tools/output/, and prints
+# exactly which issues contract validation catches in each.
+backend/.venv/bin/python tools/generate_realistic_data.py
+
+# Also load the clean rows into the app DB as the SIMULATED workspace:
+backend/.venv/bin/python tools/generate_realistic_data.py --seed 7 --load-workspace
+
+# Variations: different seed, heavier mess, raw only, feature toggles
+backend/.venv/bin/python tools/generate_realistic_data.py --seed 11 --messiness 3
+backend/.venv/bin/python tools/generate_realistic_data.py --seed 11 --raw
+backend/.venv/bin/python tools/generate_realistic_data.py --no-duplicate --no-negative
+python3 tools/generate_realistic_data.py --help   # all flags; stdlib only
+```
+
+Messiness levels: 0 none, 1 light, 2 realistic, 3 heavy. Deterministic
+per seed. The clean CSV is canonical contract shape but deliberately
+**not sanitised** (missing weeks, nulls, refunds remain) so validation
+still has real mess to catch; the raw CSV is the as-sent client version.
 
 Live GA4 pull into the connected workspace (credentials via env only; the
 service-account key file lives outside the repo and is never committed):
@@ -104,7 +172,7 @@ service-account key file lives outside the repo and is never committed):
 cd backend
 GOOGLE_CLOUD_PROJECT=<project> \
 GOOGLE_APPLICATION_CREDENTIALS=<path to key file> \
-../.venv/bin/python -m app.pull_ga4
+.venv/bin/python -m app.pull_ga4
 # or, with the backend running with the same env: POST /api/connectors/ga4/pull
 ```
 
@@ -115,7 +183,7 @@ Meta/Google Ads env (later, after app review / developer-token approval):
 ## Tests
 
 ```bash
-cd backend && ../.venv/bin/python -m pytest -q
+cd backend && .venv/bin/python -m pytest -q
 cd frontend && npm run build
 ```
 
