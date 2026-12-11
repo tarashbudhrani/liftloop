@@ -36,3 +36,15 @@ services:
         sync: false
       - key: GOOGLE_APPLICATION_CREDENTIALS
         sync: false
+      # Optional OAuth connect flow (Meta Ads / Google Ads). Without these
+      # the Connections screen shows an honest setup panel.
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: FRONTEND_URL
+        sync: false

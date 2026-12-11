@@ -12,10 +12,12 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from .config import settings
+from .connectors import oauth as oauth_flow
 from .connectors.errors import ConnectorDataError, ConnectorNotConfigured
 from .connectors.ga4_bigquery import SOURCE_NAME as GA4_SOURCE
 from .connectors.ga4_bigquery import GoogleBigQueryRunner
@@ -48,12 +50,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Always-On Incrementality Agent API",
-    version="0.2.0",
+    title="LiftLoop API",
+    version="0.3.0",
     description=(
-        "Human-in-the-loop experiment agent layer over Bayesian MMM + "
-        "incrementality testing. Sample data is labelled SAMPLE everywhere; "
-        "real connectors never mix with trial data."
+        "LiftLoop — incrementality, always on. Bayesian MMM + geo "
+        "incrementality testing with human approval gates."
     ),
     lifespan=lifespan,
 )
@@ -193,6 +194,81 @@ def ga4_pull() -> dict:
     except (ConnectorDataError, ValueError) as e:
         raise HTTPException(status_code=502, detail=f"GA4 pull failed: {e}") from e
     return result
+
+
+def _oauth_cfg_or_404(provider: str):
+    cfg = oauth_flow.provider_oauth(settings, provider)
+    if cfg is None:
+        raise HTTPException(status_code=404, detail=f"Unknown OAuth provider {provider}")
+    return cfg
+
+
+@app.get("/api/connectors/{provider}/oauth/start")
+def oauth_start(provider: str, request: Request):
+    """Begin the OAuth connect flow for Meta / Google Ads.
+
+    Configured: 302 to the provider's real authorize URL.
+    Not configured: 503 setup_required naming the missing env vars —
+    never a fake connection.
+    """
+    cfg = _oauth_cfg_or_404(provider)
+    missing = oauth_flow.missing_setup(cfg)
+    if missing:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "setup_required",
+                "provider": provider,
+                "missing_env": missing,
+                "detail": (
+                    f"{provider} app credentials are not configured on this "
+                    f"deployment. Set {', '.join(missing)} to enable the "
+                    "OAuth connect flow."
+                ),
+            },
+        )
+    redirect_uri = cfg.redirect_uri or oauth_flow.default_redirect_uri(
+        str(request.base_url), provider
+    )
+    state = oauth_flow.issue_state(provider)
+    return RedirectResponse(
+        oauth_flow.build_authorize_url(cfg, redirect_uri, state), status_code=302
+    )
+
+
+@app.get("/api/connectors/{provider}/oauth/callback")
+def oauth_callback(
+    provider: str,
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+):
+    """OAuth redirect target: validate state, exchange code, store grant.
+
+    Redirects back to the frontend Connections screen with an honest
+    result flag. A stored grant is "authorized" — connector status only
+    becomes connected_live once real rows are pulled and stored.
+    """
+    cfg = _oauth_cfg_or_404(provider)
+    back = f"{settings.frontend_url.rstrip('/')}/connections"
+    if error:
+        return RedirectResponse(f"{back}?connect={provider}&result=denied", 302)
+    if not oauth_flow.consume_state(provider, state):
+        return RedirectResponse(f"{back}?connect={provider}&result=bad_state", 302)
+    if not code:
+        return RedirectResponse(f"{back}?connect={provider}&result=no_code", 302)
+    redirect_uri = cfg.redirect_uri or oauth_flow.default_redirect_uri(
+        str(request.base_url), provider
+    )
+    try:
+        token_response = oauth_flow.exchange_code(cfg, code, redirect_uri)
+    except Exception:
+        return RedirectResponse(f"{back}?connect={provider}&result=exchange_failed", 302)
+    if not token_response.get("access_token"):
+        return RedirectResponse(f"{back}?connect={provider}&result=exchange_failed", 302)
+    oauth_flow.store_grant(get_conn(), provider, token_response)
+    return RedirectResponse(f"{back}?connect={provider}&result=authorized", 302)
 
 
 @app.get("/api/workspaces/{workspace_id}/channel-truth")

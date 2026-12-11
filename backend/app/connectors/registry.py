@@ -13,6 +13,7 @@ from typing import Optional
 
 from ..config import Settings
 from . import ga4_bigquery, google_ads, meta_ads
+from .oauth import has_grant, missing_setup, provider_oauth
 
 
 def _connected_workspace(conn: Optional[sqlite3.Connection], source: str) -> Optional[dict]:
@@ -36,6 +37,29 @@ def _connected_workspace(conn: Optional[sqlite3.Connection], source: str) -> Opt
     return {"workspace_id": row["id"], "workspace_name": row["name"], "row_count": row["row_count"]}
 
 
+def _oauth_fields(
+    settings: Settings, conn: Optional[sqlite3.Connection], provider: str
+) -> dict:
+    """OAuth connect state for the Connections screen.
+
+    ``authorized`` means a real grant is stored; it is NOT "connected" —
+    that still requires stored rows. ``setup_required`` names the missing
+    operator env vars so the UI can show an honest setup panel.
+    """
+    cfg = provider_oauth(settings, provider)
+    assert cfg is not None
+    missing = missing_setup(cfg)
+    return {
+        "oauth": {
+            "provider": provider,
+            "start_path": f"/api/connectors/{provider}/oauth/start",
+            "configured": not missing,
+            "missing_env": missing,
+            "authorized": has_grant(conn, provider),
+        }
+    }
+
+
 def list_connector_statuses(
     settings: Settings, conn: Optional[sqlite3.Connection] = None
 ) -> list[dict]:
@@ -45,8 +69,8 @@ def list_connector_statuses(
     statuses.append(
         {
             "id": "sample_trial",
-            "name": "Sample Company (trial workspace)",
-            "provides": "spend + signups (generated, known ground truth)",
+            "name": "Sample Company",
+            "provides": "Two years of spend + signups to explore LiftLoop instantly.",
             "status": "trial",
             "configured": True,
             "detail": (
@@ -57,6 +81,7 @@ def list_connector_statuses(
             "next_step": "Connect a real source below to switch to live numbers.",
             "known_limits": "Generated data, not a real company.",
             "workspace": None,
+            "oauth": None,
         }
     )
 
@@ -86,8 +111,8 @@ def list_connector_statuses(
     statuses.append(
         {
             "id": "ga4_bigquery",
-            "name": "GA4 BigQuery — Google Merchandise Store",
-            "provides": "revenue by source/medium x region (no ad spend)",
+            "name": "Google Analytics (GA4)",
+            "provides": "Revenue by channel and region from BigQuery.",
             "status": ga4_status,
             "configured": settings.gcp_project is not None,
             "detail": ga4_detail,
@@ -97,6 +122,7 @@ def list_connector_statuses(
                 "~Nov 2020–Jan 2021, global regions (not US-only), no ad spend."
             ),
             "workspace": ga4_ws,
+            "oauth": None,
         }
     )
 
@@ -105,8 +131,8 @@ def list_connector_statuses(
     statuses.append(
         {
             "id": "meta_ads",
-            "name": "Meta Marketing API (Facebook/Instagram ads)",
-            "provides": "spend by state (claimed conversions never ingested)",
+            "name": "Meta Ads",
+            "provides": "Facebook & Instagram spend by state.",
             "status": "configured_not_pulled" if meta_configured else "pending_app_review",
             "configured": meta_configured,
             "detail": (
@@ -127,6 +153,7 @@ def list_connector_statuses(
                 "hold no real spend."
             ),
             "workspace": _connected_workspace(conn, meta_ads.SOURCE_NAME),
+            **_oauth_fields(settings, conn, "meta"),
         }
     )
 
@@ -137,8 +164,8 @@ def list_connector_statuses(
     statuses.append(
         {
             "id": "google_ads",
-            "name": "Google Ads API",
-            "provides": "spend (cost) by state (claimed conversions never ingested)",
+            "name": "Google Ads",
+            "provides": "Search & YouTube spend by state.",
             "status": (
                 "configured_not_pulled" if gads_configured else "pending_developer_token"
             ),
@@ -162,6 +189,7 @@ def list_connector_statuses(
                 "serving data — real spend needs a real client account."
             ),
             "workspace": _connected_workspace(conn, google_ads.SOURCE_NAME),
+            **_oauth_fields(settings, conn, "google"),
         }
     )
 

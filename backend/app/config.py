@@ -40,6 +40,25 @@ class Settings:
     google_ads_login_customer_id: str | None = (
         os.environ.get("GOOGLE_ADS_LOGIN_CUSTOMER_ID") or None
     )
+    # OAuth connect flow (operator-configured app credentials). When the
+    # client id is unset, /api/connectors/{provider}/oauth/start returns a
+    # setup-required state instead of pretending a connection exists.
+    meta_app_id: str | None = os.environ.get("META_APP_ID") or None
+    meta_app_secret: str | None = os.environ.get("META_APP_SECRET") or None
+    meta_oauth_redirect_uri: str | None = (
+        os.environ.get("META_OAUTH_REDIRECT_URI") or None
+    )
+    google_oauth_client_id: str | None = (
+        os.environ.get("GOOGLE_OAUTH_CLIENT_ID") or None
+    )
+    google_oauth_client_secret: str | None = (
+        os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET") or None
+    )
+    google_oauth_redirect_uri: str | None = (
+        os.environ.get("GOOGLE_OAUTH_REDIRECT_URI") or None
+    )
+    # Where the OAuth callback sends the browser afterwards (the frontend).
+    frontend_url: str = os.environ.get("FRONTEND_URL", "http://localhost:3000")
     # CORS: the Next.js frontend fetches this API server-side, so CORS is
     # not on the production path. It exists for direct browser calls (e.g.
     # API docs / local dev). Comma-separated origins; set CORS_ORIGINS to
