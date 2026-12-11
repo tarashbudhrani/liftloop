@@ -185,12 +185,34 @@ says auth is not configured — nothing is faked. ~10 minutes, free tier.
    Then sign in at `/login` and invite real people from the **Team**
    screen — they get a real email, set a password, and see only their
    company.
-8. **Google sign-in (optional):** Supabase **Authentication ->
-   Providers -> Google** needs a Google OAuth client (Google Cloud
-   Console -> APIs & Services -> Credentials) with the Supabase
-   callback URL shown on that screen. Until enabled, the
-   "Continue with Google" button returns Supabase's provider error;
-   email/password works regardless.
+8. **Google sign-in ("Continue with Google"):** the frontend already
+   calls Supabase OAuth with redirect to `/auth/callback`; what remains
+   is one-time operator config (~5 minutes, free):
+   a. **Google Cloud Console** (console.cloud.google.com, use the
+      existing `liftloop` project) -> **APIs & Services -> OAuth
+      consent screen**: External, app name `LiftLoop`, your email as
+      support/developer contact, save. While the app is in *Testing*
+      status, add each person who will use Google sign-in under
+      **Test users** (otherwise Google blocks them); publish later for
+      anyone.
+   b. **APIs & Services -> Credentials -> Create credentials -> OAuth
+      client ID** -> type **Web application**, name `LiftLoop Supabase`.
+      Under **Authorized redirect URIs** add exactly:
+      `https://vpitjggttaswoytefdag.supabase.co/auth/v1/callback`
+      (your Supabase project ref; for another project it is
+      `https://<project-ref>.supabase.co/auth/v1/callback` — Supabase
+      also shows it on the provider screen in step c). Create, then copy
+      the **Client ID** and **Client secret**.
+   c. **Supabase -> Authentication -> Providers -> Google**: toggle
+      **Enable**, paste the Client ID + Client secret, **Save**.
+   d. Confirm step 4's URLs are set (Site URL = Vercel URL, redirect
+      `https://liftloop-one.vercel.app/auth/callback`).
+   Then "Continue with Google" opens Google's real account picker and
+   lands back in the app via `/auth/callback`. Until step c is done,
+   the button shows a plain "Google sign-in isn't enabled yet" message
+   and email/password keeps working. Note: a Google-signed-in person
+   still needs a membership row (step 7 / Team invite) to see a
+   company — sign-in alone grants no company access.
 
 Free-tier notes: Supabase free projects pause after ~1 week of
 inactivity (one click to restore) and invite emails use Supabase's

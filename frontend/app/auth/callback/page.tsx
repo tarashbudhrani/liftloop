@@ -21,6 +21,16 @@ export default function AuthCallbackPage() {
       return;
     }
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const query = new URLSearchParams(window.location.search);
+    const authError =
+      hash.get("error_description") || query.get("error_description") ||
+      hash.get("error") || query.get("error");
+    if (authError) {
+      window.location.replace(
+        `/login?error=${encodeURIComponent(authError)}`,
+      );
+      return;
+    }
     const type = hash.get("type");
     const sb = supabase();
     if (!sb) return;

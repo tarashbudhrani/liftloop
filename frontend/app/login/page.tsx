@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase, supabaseConfigured } from "../lib/supabase";
 
 export default function LoginPage() {
@@ -8,6 +8,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  // OAuth failures can land back here (or on /auth/callback) with error
+  // params instead of an error object — surface them in plain words.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const h = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const raw = q.get("error_description") || h.get("error_description") || q.get("error") || h.get("error");
+    if (raw) setError(friendlyAuthError(raw));
+  }, []);
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
@@ -25,11 +35,17 @@ export default function LoginPage() {
     const sb = supabase();
     if (!sb) return;
     setError(null);
+    setGoogleBusy(true);
     const { error } = await sb.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
-    if (error) setError(error.message);
+    // On success the browser leaves for Google's account picker; we only
+    // get here when it fails before redirecting (e.g. provider disabled).
+    if (error) {
+      setGoogleBusy(false);
+      setError(friendlyAuthError(error.message));
+    }
   }
 
   return (
@@ -70,8 +86,8 @@ export default function LoginPage() {
           </div>
         ) : (
           <>
-            <button className="btn btn-secondary auth-google" onClick={signInGoogle}>
-              Continue with Google
+            <button className="btn btn-secondary auth-google" onClick={signInGoogle} disabled={googleBusy}>
+              {googleBusy ? "Opening Google…" : "Continue with Google"}
             </button>
             <div className="auth-divider">or with email</div>
             <form onSubmit={signIn} className="auth-form">
@@ -107,4 +123,19 @@ export default function LoginPage() {
       </div>
     </div>
   );
+}
+
+/** Plain-words auth errors; raw provider messages never reach the user. */
+function friendlyAuthError(raw: string): string {
+  const m = raw.toLowerCase();
+  if (m.includes("provider is not enabled") || m.includes("unsupported provider") || m.includes("validation_failed")) {
+    return "Google sign-in isn't enabled on this deployment yet — please sign in with email and password.";
+  }
+  if (m.includes("otp_expired") || m.includes("expired")) {
+    return "That sign-in link has expired. Please sign in with email and password, or ask for a fresh invite.";
+  }
+  if (m.includes("access_denied")) {
+    return "Google sign-in was cancelled. You can try again or use email and password.";
+  }
+  return "Sign-in didn't complete. Please try again, or use email and password.";
 }

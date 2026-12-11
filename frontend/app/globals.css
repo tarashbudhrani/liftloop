@@ -357,8 +357,11 @@ details.provider-details summary:hover { color: var(--ink); }
 .sidebar-auth { display: grid; gap: 7px; margin-bottom: 14px; }
 .sidebar-auth-email { color: var(--sidebar-ink); font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
 .sidebar-auth-company { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sidebar-auth-link { background: none; border: none; padding: 0; text-align: left; color: var(--sidebar-muted); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: none; }
-.sidebar-auth-link:hover { color: var(--sidebar-ink); }
+.sidebar-user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sidebar-avatar { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; font-size: 10.5px; font-weight: 700; }
+.sidebar-signout { display: block; width: 100%; text-align: center; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 8px; padding: 7px 10px; color: var(--sidebar-ink); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+.sidebar-signout:hover { background: rgba(255,255,255,.12); color: #fff; }
+.sidebar-signout:disabled { opacity: .6; cursor: default; }
 .team-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
 .team-table th { text-align: left; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .team-table td { padding: 10px; border-bottom: 1px solid var(--border); }

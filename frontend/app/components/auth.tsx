@@ -53,47 +53,79 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** Sidebar footer: signed-in user + their companies, or demo badge. */
+/** Sidebar footer: signed-in user + companies + sign out, or demo badge.
+ * Renders from the Supabase session itself (email available instantly);
+ * company memberships from the backend are an async enhancement only —
+ * the sign-out action must never wait on /api/me. */
 export function SidebarAuth() {
+  const [email, setEmail] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     if (!supabaseConfigured) return;
     const sb = supabase();
     if (!sb) return;
-    sb.auth.getSession().then(async ({ data }) => {
-      if (data.session) setMe(await fetchMe(data.session.access_token));
-    });
+    let cancelled = false;
+    const apply = (session: { user: { email?: string | null }; access_token: string } | null) => {
+      if (cancelled) return;
+      setEmail(session?.user.email ?? null);
+      if (session) {
+        fetchMe(session.access_token).then((m) => {
+          if (!cancelled && m) setMe(m);
+        });
+      } else {
+        setMe(null);
+      }
+    };
+    sb.auth.getSession().then(({ data }) => apply(data.session));
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) =>
+      apply(session),
+    );
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   if (!supabaseConfigured) {
     return (
       <div className="sidebar-auth">
         <span className="badge badge-dark">Demo · auth not configured</span>
-        <a className="sidebar-auth-link" href="/login">
+        <a className="sidebar-signout" href="/login">
           Sign in
         </a>
       </div>
     );
   }
-  if (!me) return null;
+  if (!email) return null;
+  const initials = email.slice(0, 2).toUpperCase();
   return (
     <div className="sidebar-auth">
-      <div className="sidebar-auth-email">{me.user.email}</div>
-      {me.memberships.map((m) => (
+      <div className="sidebar-user">
+        <span className="sidebar-avatar" aria-hidden>
+          {initials}
+        </span>
+        <span className="sidebar-auth-email" title={email}>
+          {email}
+        </span>
+      </div>
+      {me?.memberships.map((m) => (
         <div key={m.id} className="sidebar-auth-company">
           <span>{m.company?.name ?? "Company"}</span>
           <span className="badge badge-dark">{m.role.replace("_", " ")}</span>
         </div>
       ))}
       <button
-        className="sidebar-auth-link"
+        className="sidebar-signout"
+        disabled={signingOut}
         onClick={async () => {
+          setSigningOut(true);
           await supabase()?.auth.signOut();
           window.location.replace("/login");
         }}
       >
-        Sign out
+        {signingOut ? "Signing out…" : "Sign out"}
       </button>
     </div>
   );
