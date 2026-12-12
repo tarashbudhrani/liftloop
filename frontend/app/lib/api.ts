@@ -157,14 +157,31 @@ export async function getWorkspaces(): Promise<Workspace[]> {
   return (await fetchJson<{ workspaces: Workspace[] }>("/api/workspaces")).workspaces;
 }
 
+/**
+ * Workspaces shown in the switcher. The backend already scopes the
+ * list (members get only their companies; visitors only demo), but
+ * filter here too so Sample/Simulated can never render in a member's
+ * switcher even if a stale/mixed list slips through.
+ */
+export function switcherWorkspaces(workspaces: Workspace[]): Workspace[] {
+  const companies = workspaces.filter((w) => w.company_slug);
+  return companies.length > 0 ? companies : workspaces;
+}
+
 export function pickWorkspace(
   workspaces: Workspace[],
   param?: string
 ): Workspace | undefined {
+  const companies = workspaces.filter((w) => w.company_slug);
+  if (companies.length > 0) {
+    // Signed-in member: default to their first company (Favorita for
+    // Tarash, Rossmann for Meet) with no ?workspace= needed. A stale
+    // param pointing at trial/simulated is ignored, never shown.
+    return companies.find((w) => String(w.id) === param) ?? companies[0];
+  }
+  // Signed-out visitor: trial default, simulated available.
   return (
     workspaces.find((w) => String(w.id) === param) ??
-    // A signed-in growth leader lands on their company, not the trial.
-    workspaces.find((w) => w.company_slug) ??
     workspaces.find((w) => w.kind === "trial_sample") ??
     workspaces[0]
   );

@@ -449,15 +449,20 @@ def test_company_workspaces_scoped_by_membership(client, scoped):
     tarash_ws = client.get("/api/workspaces", headers=_auth(tarash)).json()
     tarash_slugs = {w["company_slug"] for w in tarash_ws["workspaces"]}
     assert "favorita" in tarash_slugs and "rossmann" not in tarash_slugs
-    # Trial sample stays visible to everyone, labelled.
-    assert any(w["kind"] == "trial_sample" for w in tarash_ws["workspaces"])
+    # Signed-in member sees ONLY their companies — no trial/simulated
+    # demo workspaces in the list/switcher (Dec 12 UX fix).
+    assert all(w["company_slug"] for w in tarash_ws["workspaces"])
+    assert not any(w["kind"] in ("trial_sample", "simulated")
+                   for w in tarash_ws["workspaces"])
 
     meet_ws = client.get("/api/workspaces", headers=_auth(meet)).json()
     meet_slugs = {w["company_slug"] for w in meet_ws["workspaces"]}
-    assert "rossmann" in meet_slugs and "favorita" not in meet_slugs
+    assert meet_slugs == {"rossmann"}
 
+    # Signed-out visitor: demo workspaces only, companies hidden.
     anon_ws = client.get("/api/workspaces").json()
     assert all(not w["company_slug"] for w in anon_ws["workspaces"])
+    assert any(w["kind"] == "trial_sample" for w in anon_ws["workspaces"])
 
     favorita_id = next(w["id"] for w in tarash_ws["workspaces"]
                        if w["company_slug"] == "favorita")
@@ -478,6 +483,18 @@ def test_company_workspaces_scoped_by_membership(client, scoped):
                       ).status_code == 404
     assert client.get(f"/api/workspaces/{favorita_id}/channel-truth",
                       headers=_auth(meet)).status_code == 404
+    # Member opening a trial/simulated workspace directly (stale
+    # ?workspace= link) gets 404, never demo rows; visitor still can.
+    demo_ids = [w["id"] for w in anon_ws["workspaces"]
+                if w["kind"] in ("trial_sample", "simulated")]
+    assert demo_ids
+    for demo_id in demo_ids:
+        assert client.get(f"/api/workspaces/{demo_id}/summary",
+                          headers=_auth(tarash)).status_code == 404
+        assert client.get(f"/api/workspaces/{demo_id}/channel-truth",
+                          headers=_auth(meet)).status_code == 404
+        assert client.get(
+            f"/api/workspaces/{demo_id}/summary").status_code == 200
 
 
 def test_retail_load_endpoint_role_and_credential_honesty(client, scoped):

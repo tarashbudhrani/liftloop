@@ -88,8 +88,10 @@ def optional_user(authorization: Optional[str] = Header(default=None)):
     """Verified user if a bearer token is present, else None.
 
     Phase 2 scoping: company-bound workspaces (Favorita/Walmart/
-    Rossmann) are visible only to members of that company. Trial/
-    simulated/GA4 demo workspaces stay public. When Supabase auth is
+    Rossmann) are visible only to members of that company, and a
+    signed-in member sees ONLY their companies — trial/simulated
+    demo workspaces are for signed-out visitors (and signed-in
+    users with no membership yet). When Supabase auth is
     not configured at all (local demo), everything is visible and the
     UI badges demo mode — scoping only bites on a configured
     deployment, where the frontend forwards the session token.
@@ -107,20 +109,29 @@ def optional_user(authorization: Optional[str] = Header(default=None)):
         raise HTTPException(status_code=401, detail=str(e)) from e
 
 
+def _member_slugs(user) -> set[str]:
+    """Company slugs the signed-in user belongs to (empty = visitor)."""
+    if user is None:
+        return set()
+    try:
+        return set(auth_flow.user_company_roles(settings, user))
+    except auth_flow.SupabaseUpstreamError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
 def _visible_workspaces(user) -> list[dict]:
     all_ws = list_workspaces(get_conn())
     if auth_flow.missing_env(settings):
         return all_ws
-    slugs: set[str] = set()
-    if user is not None:
-        try:
-            slugs = set(auth_flow.user_company_roles(settings, user))
-        except auth_flow.SupabaseUpstreamError as e:
-            raise HTTPException(status_code=502, detail=str(e)) from e
-    return [
-        w for w in all_ws
-        if not w.get("company_slug") or w["company_slug"] in slugs
-    ]
+    slugs = _member_slugs(user)
+    if slugs:
+        # Signed-in member: ONLY their real companies. Trial/simulated
+        # demo workspaces never appear in a member's switcher, so a
+        # growth leader always lands on their own company data.
+        return [w for w in all_ws if w.get("company_slug") in slugs]
+    # Signed-out visitor (or signed-in, no membership yet): public
+    # demo workspaces only; company data stays hidden.
+    return [w for w in all_ws if not w.get("company_slug")]
 
 
 def _quality(rows, workspace: dict) -> dict:
@@ -144,21 +155,19 @@ def workspaces(user=Depends(optional_user)) -> dict:
 def _workspace_or_404(workspace_id: int, user=None) -> dict:
     for w in list_workspaces(get_conn()):
         if w["id"] == workspace_id:
-            if w.get("company_slug") and not auth_flow.missing_env(settings):
-                # Company data: members only. 404 (not 403) for
-                # non-members so workspace existence is not leaked;
-                # a signed-in member of another company gets the same.
-                slugs = set()
-                if user is not None:
-                    try:
-                        slugs = set(
-                            auth_flow.user_company_roles(settings, user)
-                        )
-                    except auth_flow.SupabaseUpstreamError as e:
-                        raise HTTPException(
-                            status_code=502, detail=str(e)
-                        ) from e
-                if w["company_slug"] not in slugs:
+            if not auth_flow.missing_env(settings):
+                slugs = _member_slugs(user)
+                # Same rule as the list endpoint, enforced on direct
+                # access too: a member can open only their companies
+                # (a stale ?workspace=<trial/simulated id> link 404s
+                # instead of showing demo rows); a visitor can open
+                # only public demo workspaces. 404 (not 403) so
+                # workspace existence is not leaked either way.
+                if slugs:
+                    visible = w.get("company_slug") in slugs
+                else:
+                    visible = not w.get("company_slug")
+                if not visible:
                     raise HTTPException(
                         status_code=404,
                         detail=f"Workspace {workspace_id} not found",
@@ -387,7 +396,8 @@ def channel_truth(workspace_id: int, user=Depends(optional_user)) -> dict:
 # Supabase-backed companies/memberships/invites. Phase 2: company-bound
 # retail workspaces are membership-scoped in the workspace endpoints
 # above (optional_user/_visible_workspaces); trial/simulated demo
-# workspaces stay public and labelled. Company endpoints (/api/me,
+# workspaces are for signed-out visitors only — members see only
+# their companies. Company endpoints (/api/me,
 # members, invite, retail load) require a verified JWT + membership +
 # role checks on every call.
 

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AuthGate, SidebarAuth } from "./auth";
 import { ReloadButton } from "./reload-button";
 import {
+  switcherWorkspaces,
   workspaceBadge,
   workspaceDisplayName,
   type Workspace,
@@ -121,7 +122,7 @@ export function Shell({
             </svg>
           </summary>
           <div className="ws-menu" role="menu">
-            {workspaces.map((w) => {
+            {switcherWorkspaces(workspaces).map((w) => {
               const b = workspaceBadge(w);
               return (
                 <a key={w.id} href={`${activePath}?workspace=${w.id}`} role="menuitem">

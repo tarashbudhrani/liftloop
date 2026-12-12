@@ -70,6 +70,20 @@ export default async function ConnectionsPage({
 
   const notice = params.result ? RESULT_NOTICES[params.result] : undefined;
   const sampleWorkspace = workspaces.find((w) => w.kind === "trial_sample");
+  // Signed-in member: only their companies' data sources — no Sample
+  // Company trial card, no other companies' retail cards.
+  const memberSlugs = new Set(
+    workspaces.map((w) => w.company_slug).filter(Boolean)
+  );
+  const visibleConnectors =
+    memberSlugs.size > 0
+      ? connectors.filter(
+          (c) =>
+            c.id !== "sample_trial" &&
+            (!c.id.startsWith("kaggle_") ||
+              memberSlugs.has(c.id.replace("kaggle_", "")))
+        )
+      : connectors;
 
   return (
     <Shell workspaces={workspaces} active={active} activeNav="connections">
@@ -85,7 +99,7 @@ export default async function ConnectionsPage({
       )}
 
       <div className="provider-grid">
-        {connectors.map((c) => {
+        {visibleConnectors.map((c) => {
           const style = PROVIDER_STYLE[c.id] ?? { bg: "#334155", mark: c.name.charAt(0) };
           const pill = statusPill(c);
           const isSample = c.id === "sample_trial";
