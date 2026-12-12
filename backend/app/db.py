@@ -150,6 +150,13 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     _migrate(conn)
+    # Summary aggregation groups by workspace/channel/state; without this
+    # index every Overview load scans the whole contract table.
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_contract_rows_ws_channel_state "
+        "ON contract_rows (workspace_id, channel, state, week_start)"
+    )
+    conn.commit()
     return conn
 
 
@@ -451,3 +458,208 @@ def company_workspace(conn: sqlite3.Connection, company_slug: str) -> Optional[d
         if w.get("company_slug") == company_slug:
             return w
     return None
+
+
+# ------------------------------------------------------------ fast summary
+# The Overview summary used to hydrate every contract row into Pydantic
+# and re-run the Python quality scan per request: Favorita (34,848 rows)
+# took ~1.7s locally and an order of magnitude more on Render's free
+# CPU, blowing the Vercel function budget so signed-in users (whose
+# default workspace is their company) hung forever on the loading
+# skeleton. Aggregation + quality now happen in SQL; output shape and
+# validation codes/messages match contract.data_quality_report.
+
+
+def workspace_fingerprint(conn: sqlite3.Connection, workspace_id: int) -> tuple:
+    """Cheap identity of a workspace's rows, for summary caching.
+
+    Any load/replace changes count/max-id/sums, so a cached summary can
+    never outlive the data it describes.
+    """
+    # count + max(id) is index-only; any load/replace (INSERT OR REPLACE
+    # mints new ids) changes one of them.
+    r = conn.execute(
+        "SELECT COUNT(*) AS c, COALESCE(MAX(id), 0) AS m "
+        "FROM contract_rows WHERE workspace_id = ?",
+        (workspace_id,),
+    ).fetchone()
+    return (r["c"], r["m"])
+
+
+def workspace_summary_sql(
+    conn: sqlite3.Connection,
+    workspace_id: int,
+    known_channels=None,
+    known_states=None,
+    known_state_prefixes: tuple = (),
+) -> tuple[list[dict], dict]:
+    """(channels, quality) computed in SQL — no row hydration."""
+    from .contract import KNOWN_CHANNELS, US_STATE_CODES
+
+    channels_registry = KNOWN_CHANNELS if known_channels is None else known_channels
+    states_registry = US_STATE_CODES if known_states is None else known_states
+
+    channel_rows = conn.execute(
+        "SELECT channel, SUM(spend_usd) AS spend, COUNT(spend_usd) AS spend_rows, "
+        "SUM(sales) AS sales, COUNT(sales) AS sales_rows, "
+        "COUNT(DISTINCT week_start) AS weeks, COUNT(DISTINCT state) AS states "
+        "FROM contract_rows WHERE workspace_id = ? GROUP BY channel",
+        (workspace_id,),
+    ).fetchall()
+    channels = [
+        {
+            "channel": r["channel"],
+            "total_spend_usd": round(r["spend"], 2) if r["spend_rows"] else None,
+            "total_sales": round(r["sales"], 2) if r["sales_rows"] else None,
+            "week_count": r["weeks"],
+            "state_count": r["states"],
+        }
+        for r in channel_rows
+    ]
+    channels.sort(
+        key=lambda c: -(
+            c["total_spend_usd"] if c["total_spend_usd"] is not None
+            else (c["total_sales"] or 0)
+        )
+    )
+
+    agg = conn.execute(
+        "SELECT COUNT(*) AS row_count, MIN(week_start) AS wmin, "
+        "MAX(week_start) AS wmax, COUNT(DISTINCT week_start) AS week_count, "
+        "COUNT(DISTINCT state) AS state_count, "
+        "COUNT(spend_usd) AS rows_with_spend, COUNT(sales) AS rows_with_sales, "
+        "MIN(is_sample) AS min_sample, MAX(is_sample) AS max_sample, "
+        "SUM(spend_usd < 0 OR sales < 0 "
+        "OR (spend_usd IS NULL AND sales IS NULL) "
+        "OR strftime('%w', week_start) <> '1') AS offender_count "
+        "FROM contract_rows WHERE workspace_id = ?",
+        (workspace_id,),
+    ).fetchone()
+    row_count = agg["row_count"]
+
+    errors: list[dict] = []
+    warnings: list[dict] = []
+
+    def issue(bucket, severity, code, message):
+        bucket.append({"severity": severity, "code": code, "message": message})
+
+    if row_count == 0:
+        issue(errors, "error", "empty",
+              "No rows supplied — empty result set.")
+        return channels, {
+            "row_count": 0,
+            "validation": {"row_count": 0, "is_valid": False,
+                           "errors": errors, "warnings": warnings},
+        }
+
+    # Per-row errors: select only offending rows, and only when the
+    # aggregate pass found any (clean workspaces skip the scan).
+    offender_rows = conn.execute(
+        "SELECT week_start, channel, state, spend_usd, sales FROM contract_rows "
+        "WHERE workspace_id = ? AND (spend_usd < 0 OR sales < 0 "
+        "OR (spend_usd IS NULL AND sales IS NULL) "
+        "OR strftime('%w', week_start) <> '1') "
+        "ORDER BY week_start, channel, state",
+        (workspace_id,),
+    ) if agg["offender_count"] else []
+    for r in offender_rows:
+        where = f"({r['week_start']} {r['channel']} {r['state']})"
+        if r["spend_usd"] is not None and r["spend_usd"] < 0:
+            issue(errors, "error", "negative_spend",
+                  f"row {where}: spend_usd={r['spend_usd']} < 0")
+        if r["sales"] is not None and r["sales"] < 0:
+            issue(errors, "error", "negative_sales",
+                  f"row {where}: sales={r['sales']} < 0")
+        if r["spend_usd"] is None and r["sales"] is None:
+            issue(errors, "error", "no_measures",
+                  f"row {where}: both spend_usd and sales are null — "
+                  "row carries no data")
+        if date.fromisoformat(r["week_start"]).weekday() != 0:
+            issue(errors, "error", "week_not_monday",
+                  f"row {where}: week_start is not a Monday")
+
+    # No duplicate check: UNIQUE(workspace_id, week_start, channel,
+    # state, source) makes duplicates impossible in storage. The
+    # in-memory validator (contract.validate_rows) still flags them
+    # before rows ever reach the DB.
+
+    distinct_channels = sorted(c["channel"] for c in channels)
+    for ch in distinct_channels:
+        if ch not in channels_registry:
+            issue(warnings, "warning", "unknown_channel",
+                  f"Channel '{ch}' is not in the known registry — new channel "
+                  "(cold-start: human decision required) or naming mess to map.")
+    distinct_states = [r["state"] for r in conn.execute(
+        "SELECT DISTINCT state FROM contract_rows WHERE workspace_id = ? "
+        "ORDER BY state", (workspace_id,))]
+    for st in distinct_states:
+        if st not in states_registry and not any(
+            st.startswith(p) for p in known_state_prefixes
+        ):
+            issue(warnings, "warning", "unknown_state",
+                  f"State '{st}' is not a US state code.")
+
+    # Missing weeks per channel x state series, computed in SQL; only
+    # gapped series (rare) pay for a first-missing lookup.
+    for r in conn.execute(
+        "SELECT channel, state, COUNT(DISTINCT week_start) AS n, "
+        "MIN(week_start) AS wmin, MAX(week_start) AS wmax "
+        "FROM contract_rows WHERE workspace_id = ? "
+        "GROUP BY channel, state ORDER BY channel, state",
+        (workspace_id,),
+    ):
+        if r["n"] < 2:
+            continue
+        span_weeks = (
+            date.fromisoformat(r["wmax"]) - date.fromisoformat(r["wmin"])
+        ).days // 7 + 1
+        missing = span_weeks - r["n"]
+        if missing <= 0:
+            continue
+        present = {
+            date.fromisoformat(x["week_start"])
+            for x in conn.execute(
+                "SELECT DISTINCT week_start FROM contract_rows "
+                "WHERE workspace_id = ? AND channel = ? AND state = ?",
+                (workspace_id, r["channel"], r["state"]),
+            )
+        }
+        cur = date.fromisoformat(r["wmin"])
+        from datetime import timedelta
+
+        while cur in present:
+            cur += timedelta(weeks=1)
+        issue(warnings, "warning", "missing_weeks",
+              f"{r['channel']}/{r['state']}: {missing} missing week(s) "
+              f"in range, first missing {cur.isoformat()}.")
+
+    if agg["min_sample"] != agg["max_sample"]:
+        issue(warnings, "warning", "mixed_sample_and_real",
+              "Batch mixes sample and real rows — keep workspaces separate.")
+
+    quality = {
+        "row_count": row_count,
+        "week_range": [agg["wmin"], agg["wmax"]],
+        "week_count": agg["week_count"],
+        "channels": distinct_channels,
+        "states": distinct_states,
+        "state_count": agg["state_count"],
+        "rows_with_spend": agg["rows_with_spend"],
+        "rows_without_spend": row_count - agg["rows_with_spend"],
+        "rows_with_sales": agg["rows_with_sales"],
+        "rows_without_sales": row_count - agg["rows_with_sales"],
+        "is_sample": bool(agg["min_sample"]) and bool(agg["max_sample"]),
+        "sources": [r["source"] for r in conn.execute(
+            "SELECT DISTINCT source FROM contract_rows "
+            "WHERE workspace_id = ? ORDER BY source", (workspace_id,))],
+        "outcome_metrics": [r["outcome_metric"] for r in conn.execute(
+            "SELECT DISTINCT outcome_metric FROM contract_rows "
+            "WHERE workspace_id = ? ORDER BY outcome_metric", (workspace_id,))],
+        "validation": {
+            "row_count": row_count,
+            "is_valid": not errors,
+            "errors": errors,
+            "warnings": warnings,
+        },
+    }
+    return channels, quality

@@ -2,6 +2,12 @@ import { ApiError, PageHead, Shell } from "../components/shell";
 import { TeamPanel } from "../components/team";
 import { getWorkspaces, pickWorkspace } from "../lib/api";
 
+// Backend cold starts + company summaries must fit inside the function
+// budget; without this the platform kills the render mid-stream and
+// the loading skeleton never resolves.
+export const maxDuration = 60;
+
+
 export default async function TeamPage({
   searchParams,
 }: {

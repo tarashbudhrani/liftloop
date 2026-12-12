@@ -9,6 +9,12 @@ import {
   type Connector,
 } from "../lib/api";
 
+// Backend cold starts + company summaries must fit inside the function
+// budget; without this the platform kills the render mid-stream and
+// the loading skeleton never resolves.
+export const maxDuration = 60;
+
+
 const PROVIDER_STYLE: Record<string, { bg: string; mark: string }> = {
   meta_ads: { bg: "linear-gradient(135deg,#1877f2,#0a4fd6)", mark: "M" },
   google_ads: { bg: "linear-gradient(135deg,#ea4335,#c5221f)", mark: "G" },

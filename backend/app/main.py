@@ -8,7 +8,6 @@ rows are actually stored; pending states name the human next step.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -27,7 +26,15 @@ from .connectors.ga4_bigquery import SOURCE_NAME as GA4_SOURCE
 from .connectors.ga4_bigquery import GoogleBigQueryRunner
 from .connectors.registry import list_connector_statuses
 from .contract import data_quality_report
-from .db import connect, fetch_rows, latest_model_run, latest_pull, list_workspaces
+from .db import (
+    connect,
+    fetch_rows,
+    latest_model_run,
+    latest_pull,
+    list_workspaces,
+    workspace_fingerprint,
+    workspace_summary_sql,
+)
 from .ga4_workspace import load_ga4_workspace
 from .retail_workspace import load_retail_workspace
 from .mmm.engine import NotFittableError
@@ -178,6 +185,16 @@ def contract_table(
     }
 
 
+# Summary cache: channels+quality per workspace, keyed by a data
+# fingerprint (count/max-id/sums). Any load/replace changes the
+# fingerprint, so the cache invalidates itself; a fit does not change
+# summary numbers. This plus SQL-side aggregation keeps Overview fast
+# even for Favorita's 34,848 rows on Render's free CPU — the old
+# hydrate-every-row path blew the Vercel function budget and left
+# signed-in users stuck on the loading skeleton.
+_summary_cache: dict[int, tuple[tuple, list, dict]] = {}
+
+
 @app.get("/api/workspaces/{workspace_id}/summary")
 def workspace_summary(workspace_id: int, user=Depends(optional_user)) -> dict:
     """Per-channel totals computed from stored rows (nothing hardcoded).
@@ -186,47 +203,29 @@ def workspace_summary(workspace_id: int, user=Depends(optional_user)) -> dict:
     measure (GA4 feed has no spend; Meta/Google feeds have no sales).
     """
     workspace = _workspace_or_404(workspace_id, user)
-    rows = fetch_rows(get_conn(), workspace_id, limit=100000)
-    by_channel: dict[str, dict] = defaultdict(
-        lambda: {
-            "channel": "",
-            "spend_usd": 0.0,
-            "spend_rows": 0,
-            "sales": 0.0,
-            "sales_rows": 0,
-            "weeks": set(),
-            "states": set(),
-        }
-    )
-    for r in rows:
-        c = by_channel[r.channel]
-        c["channel"] = r.channel
-        if r.spend_usd is not None:
-            c["spend_usd"] += r.spend_usd
-            c["spend_rows"] += 1
-        if r.sales is not None:
-            c["sales"] += r.sales
-            c["sales_rows"] += 1
-        c["weeks"].add(r.week_start)
-        c["states"].add(r.state)
-    channels = [
-        {
-            "channel": c["channel"],
-            "total_spend_usd": round(c["spend_usd"], 2) if c["spend_rows"] else None,
-            "total_sales": round(c["sales"], 2) if c["sales_rows"] else None,
-            "week_count": len(c["weeks"]),
-            "state_count": len(c["states"]),
-        }
-        for c in sorted(
-            by_channel.values(),
-            key=lambda x: -(x["spend_usd"] if x["spend_rows"] else x["sales"]),
-        )
-    ]
+    conn = get_conn()
+    fingerprint = workspace_fingerprint(conn, workspace_id)
+    cached = _summary_cache.get(workspace_id)
+    if cached is not None and cached[0] == fingerprint:
+        channels, quality = cached[1], cached[2]
+    else:
+        spec = kaggle_retail.SPECS.get(workspace.get("company_slug") or "")
+        if spec is None:
+            channels, quality = workspace_summary_sql(conn, workspace_id)
+        else:
+            channels, quality = workspace_summary_sql(
+                conn,
+                workspace_id,
+                known_channels=spec.known_channels,
+                known_states=spec.known_states,
+                known_state_prefixes=spec.known_state_prefixes,
+            )
+        _summary_cache[workspace_id] = (fingerprint, channels, quality)
     return {
         "workspace": workspace,
         "channels": channels,
-        "quality": _quality(rows, workspace),
-        "latest_pull": latest_pull(get_conn(), workspace_id),
+        "quality": quality,
+        "latest_pull": latest_pull(conn, workspace_id),
     }
 
 

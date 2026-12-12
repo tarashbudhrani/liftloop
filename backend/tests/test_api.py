@@ -143,3 +143,28 @@ def test_summary_null_totals_never_fake_zero(client):
     body = client.get(f"/api/workspaces/{wid}/summary").json()
     assert body["latest_pull"] is None
     assert body["quality"]["rows_with_sales"] == body["quality"]["row_count"]
+
+
+def test_summary_cache_invalidates_when_rows_change(client):
+    """Cached summary must never outlive its data (fingerprint key)."""
+    import app.main as main
+    from app.contract import ContractRow
+    from app.db import insert_rows
+    from datetime import date
+
+    wid = client.get("/api/workspaces").json()["workspaces"][0]["id"]
+    before = client.get(f"/api/workspaces/{wid}/summary").json()
+    meta_before = next(
+        c for c in before["channels"] if c["channel"] == "meta"
+    )["total_sales"]
+    insert_rows(main.get_conn(), wid, [ContractRow(
+        week_start=date(2026, 12, 7), channel="meta", state="CA",
+        spend_usd=10.0, sales=12345.0, outcome_metric="signups",
+        source="cache_test", is_sample=True,
+    )])
+    after = client.get(f"/api/workspaces/{wid}/summary").json()
+    meta_after = next(
+        c for c in after["channels"] if c["channel"] == "meta"
+    )["total_sales"]
+    assert meta_after == meta_before + 12345.0
+    assert after["quality"]["row_count"] == before["quality"]["row_count"] + 1

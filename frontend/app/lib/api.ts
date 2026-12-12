@@ -8,11 +8,14 @@ import { fetchWithColdStartRetry } from "./retry-fetch";
 export const API_URL = process.env.AGENT_API_URL ?? "http://localhost:8000";
 
 /**
- * Overall cold-start budget for one API call. The free-tier backend
- * sleeps after ~15 idle minutes and takes ~50s to wake; 90s covers
- * the wake plus retries. Override with AGENT_API_DEADLINE_MS.
+ * Overall cold-start budget for one API call. Must stay well inside
+ * the pages' maxDuration (60s): a deadline longer than the function
+ * budget means the platform kills the render mid-stream and the
+ * loading skeleton never resolves to data or error. 45s covers a
+ * free-tier wake plus retries; a keep-warm ping normally prevents
+ * sleep entirely. Override with AGENT_API_DEADLINE_MS.
  */
-const API_DEADLINE_MS = Number(process.env.AGENT_API_DEADLINE_MS) || 90_000;
+const API_DEADLINE_MS = Number(process.env.AGENT_API_DEADLINE_MS) || 45_000;
 
 export type Workspace = {
   id: number;
