@@ -158,6 +158,36 @@ export async function getWorkspaces(): Promise<Workspace[]> {
 }
 
 /**
+ * Workspaces + the active workspace's detail, fetched in parallel.
+ *
+ * Nav links always carry ?workspace=<id>, so when a param is present
+ * the detail fetch starts immediately alongside the workspaces fetch
+ * instead of waiting for it — halving the sequential backend round
+ * trips (each of which re-verifies the token) in a signed-in render.
+ * If the param turns out stale (member opening a trial/simulated id,
+ * which the backend 404s), we fall back to fetching the picked
+ * workspace's detail. No param: sequential, but the backend caches
+ * memberships so the second call is cheap.
+ */
+export async function loadWorkspaceDetail<T>(
+  param: string | undefined,
+  pathFor: (workspaceId: number) => string
+): Promise<{ workspaces: Workspace[]; active: Workspace; detail: T }> {
+  const workspacesPromise = getWorkspaces();
+  const speculative =
+    param && /^\d+$/.test(param)
+      ? fetchJson<T>(pathFor(Number(param))).catch(() => null)
+      : null;
+  const workspaces = await workspacesPromise;
+  const active = pickWorkspace(workspaces, param);
+  if (!active) throw new Error("no workspace");
+  let detail =
+    speculative && String(active.id) === param ? await speculative : null;
+  if (detail === null) detail = await fetchJson<T>(pathFor(active.id));
+  return { workspaces, active, detail };
+}
+
+/**
  * Workspaces shown in the switcher. The backend already scopes the
  * list (members get only their companies; visitors only demo), but
  * filter here too so Sample/Simulated can never render in a member's

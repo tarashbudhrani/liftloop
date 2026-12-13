@@ -67,8 +67,10 @@ class FakeSupabase:
              "created_at": "2026-12-11T00:00:00Z"},
         ]
         self.invites_sent = []
+        self.calls = []
 
-    def __call__(self, method, url, headers, body):
+    def __call__(self, method, url, headers, body, timeout=None):
+        self.calls.append((method, urlparse(url).path))
         parsed = urlparse(url)
         path, qs = parsed.path, parse_qs(parsed.query)
         assert headers["Authorization"].startswith("Bearer ")
@@ -80,15 +82,26 @@ class FakeSupabase:
             return 200, [c for c in self.companies if c["id"] in ids]
         if path == "/rest/v1/memberships" and method == "GET":
             rows = self.memberships
-            if "user_id" in qs and qs["user_id"][0].startswith("eq."):
+            if "or" in qs:
+                # or=(user_id.eq.<id>,and(invited_email.eq."<email>",user_id.is.null))
+                import re
+                m = re.match(
+                    r'\(user_id\.eq\.([^,]+),and\(invited_email\.eq\."([^"]+)",'
+                    r'user_id\.is\.null\)\)', qs["or"][0])
+                assert m, qs["or"][0]
+                uid, email = m.groups()
+                rows = [r for r in rows if r["user_id"] == uid
+                        or (r["invited_email"] == email and r["user_id"] is None)]
+            elif "user_id" in qs and qs["user_id"][0].startswith("eq."):
                 rows = [r for r in rows if r["user_id"] == qs["user_id"][0][3:]]
-            if "invited_email" in qs:
-                rows = [r for r in rows
-                        if r["invited_email"] == qs["invited_email"][0][3:]
-                        and r["user_id"] is None]
             if "company_id" in qs:
                 rows = [r for r in rows if r["company_id"] == qs["company_id"][0][3:]]
-            return 200, [dict(r) for r in rows]
+            out = [dict(r) for r in rows]
+            if "companies(" in qs.get("select", [""])[0]:
+                by_id = {c["id"]: c for c in self.companies}
+                for r in out:
+                    r["companies"] = by_id.get(r["company_id"])
+            return 200, out
         if path == "/rest/v1/memberships" and method == "PATCH":
             mid = qs["id"][0][3:]
             for r in self.memberships:
@@ -112,6 +125,7 @@ def client():
 
 @pytest.fixture()
 def configured(monkeypatch):
+    auth_flow._clear_caches()
     fake = FakeSupabase()
     monkeypatch.setattr(main, "settings", dataclasses.replace(
         main.settings, supabase_url=SUPABASE_URL,
@@ -241,3 +255,56 @@ def test_invite_rejects_bad_role_and_email(client, configured):
                     headers=auth(make_token()))
     assert r.status_code == 422
     assert configured.invites_sent == []
+
+
+# ------------------------------------------------- latency: cache/timeouts
+def test_memberships_single_query_then_cached(client, configured):
+    """One embedded REST query per user per TTL — not 3 per endpoint."""
+    token = make_token()
+    assert client.get("/api/me", headers=auth(token)).status_code == 200
+    gets = [c for c in configured.calls if c[0] == "GET"]
+    # 1 memberships GET (company embedded); the pending-invite PATCH is
+    # the only other call, and only on first login.
+    assert gets == [("GET", "/rest/v1/memberships")]
+    configured.calls.clear()
+    # Second render's endpoints hit the 60s cache: zero Supabase calls.
+    assert client.get("/api/me", headers=auth(token)).status_code == 200
+    assert client.get("/api/workspaces", headers=auth(token)).status_code == 200
+    assert configured.calls == []
+
+
+def test_jwks_client_has_ttl_and_short_timeout(monkeypatch):
+    auth_flow._clear_caches()
+    captured = {}
+
+    class FakePyJWKClient:
+        def __init__(self, uri, **kwargs):
+            captured.update(uri=uri, **kwargs)
+
+    monkeypatch.setattr(auth_flow, "PyJWKClient", FakePyJWKClient)
+    settings = dataclasses.replace(
+        main.settings, supabase_url=SUPABASE_URL,
+        supabase_service_role_key="k", supabase_jwt_secret=None)
+    auth_flow._jwks_client(settings)
+    auth_flow._jwks_client(settings)  # cached per URL, no second client
+    assert captured["lifespan"] == 600
+    assert captured["timeout"] == 5
+    assert captured["cache_jwk_set"] is True
+    auth_flow._clear_caches()
+
+
+def test_supabase_timeout_is_502_not_hang(client, configured, monkeypatch):
+    def slow_transport(method, url, headers, body, timeout=None):
+        assert timeout == auth_flow.REST_TIMEOUT_SECONDS
+        raise TimeoutError("simulated slow Supabase")
+
+    monkeypatch.setattr(auth_flow, "_transport", slow_transport)
+    auth_flow._clear_caches()
+    r = client.get("/api/me", headers=auth(make_token()))
+    assert r.status_code == 502
+
+
+def test_timing_header_present(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.headers["X-Response-Time-Ms"].isdigit()

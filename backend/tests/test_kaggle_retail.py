@@ -382,7 +382,7 @@ class FakeSupabase:
              "created_at": "2026-12-11T00:00:00Z"},
         ]
 
-    def __call__(self, method, url, headers, body):
+    def __call__(self, method, url, headers, body, timeout=None):
         parsed = urlparse(url)
         path, qs = parsed.path, parse_qs(parsed.query)
         if path == "/rest/v1/companies":
@@ -390,14 +390,24 @@ class FakeSupabase:
             return 200, [c for c in self.companies if c["id"] in ids]
         if path == "/rest/v1/memberships" and method == "GET":
             rows = self.memberships
-            if "user_id" in qs:
+            if "or" in qs:
+                import re
+                m = re.match(
+                    r'\(user_id\.eq\.([^,]+),and\(invited_email\.eq\."([^"]+)",'
+                    r'user_id\.is\.null\)\)', qs["or"][0])
+                assert m, qs["or"][0]
+                uid, email = m.groups()
+                rows = [r for r in rows if r["user_id"] == uid
+                        or (r["invited_email"] == email and r["user_id"] is None)]
+            elif "user_id" in qs:
                 rows = [r for r in rows
                         if r["user_id"] == qs["user_id"][0][3:]]
-            if "invited_email" in qs:
-                rows = [r for r in rows
-                        if r["invited_email"] == qs["invited_email"][0][3:]
-                        and r["user_id"] is None]
-            return 200, [dict(r) for r in rows]
+            out = [dict(r) for r in rows]
+            if "companies(" in qs.get("select", [""])[0]:
+                by_id = {c["id"]: c for c in self.companies}
+                for r in out:
+                    r["companies"] = by_id.get(r["company_id"])
+            return 200, out
         return 404, {"message": f"unmocked {method} {path}"}
 
 
@@ -425,6 +435,7 @@ def scoped(client, monkeypatch, favorita_dir, rossmann_dir):
         supabase_service_role_key="test-service-key",
         supabase_jwt_secret=None, kaggle_api_token=None,
         kaggle_username=None, kaggle_key=None))
+    auth_flow._clear_caches()
     monkeypatch.setattr(auth_flow, "_jwks_client", lambda s: FakeJWKClient())
     monkeypatch.setattr(auth_flow, "_transport", FakeSupabase())
     yield

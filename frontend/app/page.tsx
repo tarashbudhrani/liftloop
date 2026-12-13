@@ -2,16 +2,14 @@ import { ApiError, PageHead, Shell } from "./components/shell";
 import {
   channelColor,
   channelLabel,
-  fetchJson,
+  loadWorkspaceDetail,
   formatDate,
   formatLever,
-  getWorkspaces,
   leverIsUsd,
   leverLabel,
   issueCounts,
   num,
   outcomeLabel,
-  pickWorkspace,
   usd,
   workspaceBadge,
   workspaceDisplayName,
@@ -32,10 +30,10 @@ export default async function OverviewPage({
   const { workspace: param } = await searchParams;
   let workspaces, summary: Summary;
   try {
-    workspaces = await getWorkspaces();
-    const active = pickWorkspace(workspaces, param);
-    if (!active) throw new Error("no workspace");
-    summary = await fetchJson<Summary>(`/api/workspaces/${active.id}/summary`);
+    ({ workspaces, detail: summary } = await loadWorkspaceDetail<Summary>(
+      param,
+      (id) => `/api/workspaces/${id}/summary`
+    ));
   } catch {
     return <ApiError />;
   }

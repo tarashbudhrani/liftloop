@@ -8,6 +8,8 @@ rows are actually stored; pending states name the human next step.
 
 from __future__ import annotations
 
+import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -77,6 +79,24 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+_timing_log = logging.getLogger("liftloop.timing")
+
+
+@app.middleware("http")
+async def timing_middleware(request: Request, call_next):
+    """Per-endpoint duration header + log line (path/status/ms only —
+    no query strings, headers, or secrets) so a slow signed-in render
+    is diagnosable from Render logs instead of guesswork."""
+    started = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.0f}"
+    _timing_log.info(
+        "%s %s %s %.0fms",
+        request.method, request.url.path, response.status_code, elapsed_ms,
+    )
+    return response
 
 
 @app.get("/health")

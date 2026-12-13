@@ -3,15 +3,13 @@ import {
   channelColor,
   channelLabel,
   compact,
-  fetchJson,
+  loadWorkspaceDetail,
   formatDate,
   formatLever,
   leverIsUsd,
   leverLabel,
-  getWorkspaces,
   num,
   outcomeLabel,
-  pickWorkspace,
   usd,
   workspaceBadge,
   type ChannelTruth,
@@ -74,12 +72,11 @@ export default async function ChannelTruthPage({
   const { workspace: param } = await searchParams;
   let workspaces, truth: ChannelTruth, active;
   try {
-    workspaces = await getWorkspaces();
-    active = pickWorkspace(workspaces, param);
-    if (!active) throw new Error("no workspace");
-    truth = await fetchJson<ChannelTruth>(
-      `/api/workspaces/${active.id}/channel-truth`
-    );
+    ({ workspaces, active, detail: truth } =
+      await loadWorkspaceDetail<ChannelTruth>(
+        param,
+        (id) => `/api/workspaces/${id}/channel-truth`
+      ));
   } catch {
     return <ApiError />;
   }

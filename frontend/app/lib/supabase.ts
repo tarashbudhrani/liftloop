@@ -40,16 +40,35 @@ export type Me = {
   memberships: Membership[];
 };
 
-export async function fetchMe(accessToken: string): Promise<Me | null> {
-  try {
-    // Cold-start tolerant: a sleeping free-tier backend must not
-    // read as "signed out / no companies" on first load.
-    const r = await fetchWithColdStartRetry(`${browserApiUrl}/api/me`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!r.ok) return null;
-    return (await r.json()) as Me;
-  } catch {
-    return null;
+// /api/me is asked for by the sidebar (twice: getSession +
+// onAuthStateChange) and the Team screen. Dedupe in-flight calls and
+// cache the result briefly per token so one page load makes at most
+// one /api/me request. Membership changes appear within the TTL.
+const ME_CACHE_TTL_MS = 30_000;
+let meCache: { token: string; at: number; promise: Promise<Me | null> } | null =
+  null;
+
+export function fetchMe(accessToken: string): Promise<Me | null> {
+  if (
+    meCache &&
+    meCache.token === accessToken &&
+    Date.now() - meCache.at < ME_CACHE_TTL_MS
+  ) {
+    return meCache.promise;
   }
+  const promise = (async (): Promise<Me | null> => {
+    try {
+      // Cold-start tolerant: a sleeping free-tier backend must not
+      // read as "signed out / no companies" on first load.
+      const r = await fetchWithColdStartRetry(`${browserApiUrl}/api/me`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!r.ok) return null;
+      return (await r.json()) as Me;
+    } catch {
+      return null;
+    }
+  })();
+  meCache = { token: accessToken, at: Date.now(), promise };
+  return promise;
 }

@@ -59,11 +59,15 @@ export default async function ConnectionsPage({
   const params = await searchParams;
   let workspaces, connectors: Connector[], active;
   try {
-    workspaces = await getWorkspaces();
+    // Independent fetches: run them together, not one after another.
+    [workspaces, connectors] = await Promise.all([
+      getWorkspaces(),
+      fetchJson<{ connectors: Connector[] }>("/api/connectors").then(
+        (r) => r.connectors
+      ),
+    ]);
     active = pickWorkspace(workspaces, params.workspace);
     if (!active) throw new Error("no workspace");
-    connectors = (await fetchJson<{ connectors: Connector[] }>("/api/connectors"))
-      .connectors;
   } catch {
     return <ApiError />;
   }
